@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import os
 import time
+from copy import deepcopy
 from dataclasses import asdict, dataclass, field
 from typing import Any, Dict, List, Literal, Optional
 
@@ -34,6 +35,29 @@ class InventoryItem:
     description: str = ""
 
 
+START_HEAT = 40
+OPENING_LOCATION = "your apartment in Queens"
+OPENING_LEADS = ("A clinic's blood test matched the gene to this person's home in Queens.",)
+
+# Saved as they are; game_log, research_log and items need converting
+_PLAIN_FIELDS = (
+    "location",
+    "injuries",
+    "turn",
+    "turns_here",
+    "heat",
+    "cornered",
+    "evidence",
+    "last_evidence_turn",
+    "ending",
+    "leads",
+    "last_known_location",
+    "hunter_plan",
+    "hunter_sign",
+    "history",
+)
+
+
 def _words(name: str) -> set[str]:
     return set(name.casefold().split())
 
@@ -45,13 +69,26 @@ class GameState:
     items: List[InventoryItem] = field(default_factory=list)
     location: str = ""
     injuries: List[str] = field(default_factory=list)
+    # The hunt (see rules.py). Heat is 0 to 100; at 100 the player is cornered.
+    turn: int = 0
+    turns_here: int = 0
+    heat: int = START_HEAT
+    cornered: bool = False
+    evidence: List[str] = field(default_factory=list)
+    last_evidence_turn: int = 0
+    ending: str = ""
+    # What the hunters know and intend. Never includes anything they couldn't have learned.
+    leads: List[str] = field(default_factory=lambda: list(OPENING_LEADS))
+    last_known_location: str = OPENING_LOCATION
+    hunter_plan: str = ""
+    hunter_sign: str = ""
     # The story so far, as {"role": "user" | "assistant", "content": ...} messages
     history: List[Dict[str, str]] = field(default_factory=list)
 
     @classmethod
     def new_game(cls) -> "GameState":
         """The state that matches the opening scene in content.NARRATOR_INTRO."""
-        return cls(items=[InventoryItem(name="phone")], location="your apartment in Queens")
+        return cls(items=[InventoryItem(name="phone")], location=OPENING_LOCATION)
 
     # ---------- changes ----------
     def add_item(self, name: str, description: str = "") -> bool:
@@ -92,9 +129,7 @@ class GameState:
             "game_log": [asdict(e) for e in self.game_log],
             "research_log": [asdict(e) for e in self.research_log],
             "items": [asdict(i) for i in self.items],
-            "location": self.location,
-            "injuries": list(self.injuries),
-            "history": [dict(m) for m in self.history],
+            **{name: deepcopy(getattr(self, name)) for name in _PLAIN_FIELDS},
         }
 
     @classmethod
@@ -106,9 +141,9 @@ class GameState:
             state.research_log.append(ResearchLogEntry(**e))
         for i in data.get("items", []):
             state.items.append(InventoryItem(**i))
-        state.location = data.get("location", "")
-        state.injuries = list(data.get("injuries", []))
-        state.history = [dict(m) for m in data.get("history", [])]
+        for name in _PLAIN_FIELDS:
+            if name in data:  # saves from older versions lack the newer fields
+                setattr(state, name, deepcopy(data[name]))
         return state
 
     # ---------- file I/O ----------

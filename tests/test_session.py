@@ -85,7 +85,7 @@ def test_referee_update_is_applied(game):
         items_gained=["kitchen knife", "Phone", "flare"],
         items_lost=["flare"],
         injuries_gained=["cut hand"],
-        new_location="fire escape",
+        location="fire escape",
     )
     r.handle(gid, "fight")
     assert names(state) == ["phone", "kitchen knife"]

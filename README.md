@@ -19,6 +19,8 @@
 
 - Conversational, AI-driven narrative
 - Plays on OpenAI or on a local model (Ollama, LM Studio, any OpenAI-compatible server)
+- A Hunter agent that plans the pursuit using only the clues you leave behind
+- Heat, dice rolls, evidence to find, and five endings
 - A referee agent tracks your inventory, injuries, location and log, shown beside the story
 - Every player gets their own game, autosaved each turn and resumed on refresh
 - Two UIs: Gradio (1-file, FastAPI routes) & Streamlit
@@ -37,13 +39,15 @@
 │  ├─ content.py             # Story text + NARRATOR_INTRO
 │  ├─ state.py               # GameState + save/load helpers
 │  ├─ tools.py               # Research tool for the narrator
-│  ├─ engine.py              # GameSession: one turn = narrate, referee, save
+│  ├─ rules.py               # Heat, dice, evidence and endings (plain code, no AI)
+│  ├─ engine.py              # GameSession: narrate, referee, rules, hunters, save
 │  ├─ runtime.py             # Shared event loop for agent calls
 │  ├─ router.py              # Finds each player's game for the UIs
 │  ├─ ui_shared.py           # Shared CSS/HTML helpers for both UIs
 │  └─ agents/
 │     ├─ narrator.py         # Tells the story
-│     ├─ referee.py          # Records items, injuries and location
+│     ├─ referee.py          # Reports what changed and what the hunters noticed
+│     ├─ hunter.py           # Plans the pursuit from what the hunters know
 │     └─ web_research.py     # Looks up real-world facts (OpenAI only)
 ├─ assets/                   # sample runs, favicon, etc.
 ├─ docs/
@@ -103,7 +107,24 @@ Type actions in the chat:
 - Check phone
 - Run outside
 
-The narrator replies cinematically; the side panel keeps track of your inventory, injuries, location and log.
+The narrator replies cinematically; the side panel keeps track of your heat, ways out,
+location, inventory, injuries, evidence and log.
+
+### 🔥 Surviving the hunt
+
+- **Heat** shows how close the hunters are. Being seen, leaving a trail or making noise raises it.
+  Moving on unseen and covering your tracks lowers it. Staying in one place lets them close in.
+- **Your phone can be tracked.** Heat won't drop far until you get rid of it.
+- At 100 heat you're **cornered**, and your next move decides whether you slip away or get caught.
+- Risky actions roll dice. Injuries and high heat make them harder, and a fourth injury ends the run.
+
+Ways to win:
+
+| Ending        | What it takes                                                    |
+| :------------ | :--------------------------------------------------------------- |
+| Expose them   | Find 3 pieces of evidence, then get them to the press            |
+| Vanish        | Survive to turn 12, get heat down to 20, then leave for good     |
+| Make a deal   | Survive to turn 8 with some evidence, then bargain for your life |
 
 ## 🧠 Tech Stack
 
