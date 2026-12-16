@@ -121,9 +121,19 @@ def heat_change(
     return change
 
 
-def update_heat(state: GameState, change: int) -> None:
+def gave_away(report: HuntReport) -> bool:
+    """Whether the player did something this turn that shows the hunters where they are."""
+    return report.seen_by_hunters or report.made_noise or report.left_trail
+
+
+def update_heat(state: GameState, change: int, exposed: bool = False) -> None:
+    """
+    Change the heat. Only a turn that exposed the player can corner them: without that, heat
+    stops just short, so a quiet scene never ends with hunters springing from nowhere.
+    """
     floor = PHONE_FLOOR if has_tracked_phone(state) else 0
-    state.heat = max(floor, min(MAX_HEAT, state.heat + change))
+    ceiling = MAX_HEAT if exposed else MAX_HEAT - 1
+    state.heat = max(floor, min(ceiling, state.heat + change))
     state.cornered = state.heat >= MAX_HEAT
 
 

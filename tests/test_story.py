@@ -182,6 +182,13 @@ def test_an_informant_sells_out_a_player_who_stays(hunt, meet):  # noqa: F811
     assert hunt.state.present == []
 
 
+def test_a_betrayal_can_corner_the_player(hunt, meet):  # noqa: F811
+    meet("informant", turns_together=9)
+    hunt.state.heat = 90
+    hunt.play()
+    assert hunt.state.cornered
+
+
 def test_an_informant_who_is_won_over_does_not_call(hunt, meet):  # noqa: F811
     rosa = meet("informant")
     _treat(hunt, "kind")

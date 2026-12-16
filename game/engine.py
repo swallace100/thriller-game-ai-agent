@@ -177,7 +177,7 @@ class GameSession:
             rules.escape_corner(state, scene.outcome)
         else:
             change = rules.heat_change(state, hunt, moved, scene.outcome, bool(find))
-            rules.update_heat(state, change)
+            rules.update_heat(state, change, exposed=rules.gave_away(hunt))
             self._add_leads(hunt)
         told = self._settle_person(scene, player.summary, treatment)
         self._update_cast(cast, reply)
@@ -225,7 +225,7 @@ class GameSession:
             return person.secret != "helper"
         if moment == "betray":
             person.betrayed = True
-            rules.update_heat(state, rules.HEAT_BETRAYED)
+            rules.update_heat(state, rules.HEAT_BETRAYED, exposed=True)
             state.leads.append(f"A {person.role} called: the fugitive is at {state.location}.")
             state.last_known_location = state.location
         return False
@@ -260,7 +260,7 @@ class GameSession:
     def _add_leads(self, hunt: HuntReport) -> None:
         """Tell the hunters only what this turn gave away."""
         state = self.state
-        exposed = hunt.seen_by_hunters or hunt.left_trail or hunt.made_noise
+        exposed = rules.gave_away(hunt)
         if exposed:
             state.leads.append(hunt.trace or f"The fugitive was active near {state.location}.")
         elif rules.has_tracked_phone(state):

@@ -134,6 +134,10 @@ turn still counts.
   44 times out of 47.
 - **Check claims in code when you can.** A clue is learned when the scene names its part of town, and
   proof counts only where the case put it. Agents marked clues nobody had mentioned.
+- **Ask which, not whether.** Asked "did the player leave a trail?", the tracker said yes to paying
+  cash. Asked to pick the kind of record from a list, it stopped inventing them.
+- **Only a mistake corners the player.** Heat stops at 99 unless the player was seen, made noise,
+  left a record or was betrayed that turn, so a quiet scene never ends in an ambush.
 - **Don't tell the narrator what the player mustn't know yet.** Given the villain's name, it had the
   player blurt it out on turn 6.
 
@@ -219,6 +223,9 @@ make cov # with coverage
 
 Behind the scenes we set THRILLER_SAVE_PATH so tests write to a temp path.
 Fixtures also supply a fake agents module so the suite doesn’t need network/model calls.
+
+GitHub runs the lint check and tests on Linux and Windows for every pull request and every push to
+`main` (`.github/workflows/tests.yml`). It also checks that both apps load with the real Agents SDK.
 
 ## Code quality
 

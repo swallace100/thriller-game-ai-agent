@@ -35,6 +35,8 @@ python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
 ```
 
+On Ubuntu or Debian, if the third line fails, install the `venv` package it names and try again.
+
 ### 2. Choose an AI model
 
 Create a file called `.env` in the game's folder, using one of these two options.
@@ -83,8 +85,8 @@ waitress the truth and ask for help*. The panel beside the story keeps track of 
 
 **Stay ahead of the hunters.** Heat shows how close they are. It rises when you're seen, make noise,
 leave a trail or stay in one place too long. It falls when you move on unseen or cover your tracks.
-Your phone can be tracked, so lose it early. At 100 heat you're cornered, and your next move
-decides whether you get away.
+Your phone can be tracked, so lose it early. When heat is high, one mistake gets you cornered,
+and your next move decides whether you get away.
 
 **Solve the mystery.** Each game picks a villain and hides three pieces of evidence around New York.
 Ask around, and leads go on your clue board. Then go and find the proof yourself.

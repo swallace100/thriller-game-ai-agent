@@ -69,6 +69,8 @@ def hunt(fresh_thriller_modules, monkeypatch, tmp_path):
         gained, lost = changes.pop("items_gained", []), changes.pop("items_lost", [])
         items = [{"name": n, "after_turn": "carried"} for n in gained]
         items += [{"name": n, "after_turn": "gone"} for n in lost]
+        if changes.pop("left_trail", False):
+            changes["record"] = "camera"
         hunt = {k: changes.pop(k) for k in list(changes) if k in HuntReport.model_fields}
         h.replies["Referee Agent"] = PlayerReport(summary="You acted.", items=items, **changes)
         h.replies["Tracker Agent"] = HuntReport(**hunt)
@@ -251,6 +253,19 @@ def test_hunter_failure_keeps_the_old_plan(hunt):
 
 
 # ---------- cornered ----------
+
+
+def test_a_quiet_turn_cannot_corner_the_player(hunt):
+    hunt.state.heat, hunt.state.turns_here, hunt.dice.value = 99, 5, 10
+    hunt.play()
+    assert hunt.state.heat == 99 and not hunt.state.cornered
+
+
+@pytest.mark.parametrize("mistake", ["seen_by_hunters", "made_noise", "left_trail"])
+def test_one_mistake_at_high_heat_corners_the_player(hunt, mistake):
+    hunt.state.heat, hunt.dice.value = 99, 10
+    hunt.play(**{mistake: True})
+    assert hunt.state.heat == 100 and hunt.state.cornered
 
 
 def test_cornered_then_caught(hunt):
