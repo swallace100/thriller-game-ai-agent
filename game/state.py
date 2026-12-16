@@ -41,11 +41,13 @@ OPENING_LEADS = ("A clinic's blood test matched the gene to this person's home i
 
 # Saved as they are; game_log, research_log and items need converting
 _PLAIN_FIELDS = (
+    "lost_items",
     "location",
     "injuries",
     "turn",
     "turns_here",
     "heat",
+    "cold_turns",
     "cornered",
     "evidence",
     "last_evidence_turn",
@@ -67,12 +69,14 @@ class GameState:
     game_log: List[GameLogEntry] = field(default_factory=list)
     research_log: List[ResearchLogEntry] = field(default_factory=list)
     items: List[InventoryItem] = field(default_factory=list)
+    lost_items: List[str] = field(default_factory=list)  # latest last
     location: str = ""
     injuries: List[str] = field(default_factory=list)
     # The hunt (see rules.py). Heat is 0 to 100; at 100 the player is cornered.
     turn: int = 0
     turns_here: int = 0
     heat: int = START_HEAT
+    cold_turns: int = 0
     cornered: bool = False
     evidence: List[str] = field(default_factory=list)
     last_evidence_turn: int = 0
@@ -97,6 +101,7 @@ class GameState:
         if not name or any(it.name.casefold() == name.casefold() for it in self.items):
             return False
         self.items.append(InventoryItem(name=name, description=description))
+        self.lost_items = [n for n in self.lost_items if n.casefold() != name.casefold()]
         return True
 
     def remove_item(self, name: str) -> bool:
@@ -108,6 +113,7 @@ class GameState:
         if item is None:
             return False
         self.items.remove(item)
+        self.lost_items.append(item.name)
         return True
 
     def _find_item(self, name: str) -> Optional[InventoryItem]:

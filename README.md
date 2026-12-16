@@ -21,6 +21,7 @@
 - Plays on OpenAI or on a local model (Ollama, LM Studio, any OpenAI-compatible server)
 - A Hunter agent that plans the pursuit using only the clues you leave behind
 - Heat, dice rolls, evidence to find, and five endings
+- A Tracker agent that spots what you gave away: noise, sightings, paper trails
 - A referee agent tracks your inventory, injuries, location and log, shown beside the story
 - Every player gets their own game, autosaved each turn and resumed on refresh
 - Two UIs: Gradio (1-file, FastAPI routes) & Streamlit
@@ -46,7 +47,8 @@
 │  ├─ ui_shared.py           # Shared CSS/HTML helpers for both UIs
 │  └─ agents/
 │     ├─ narrator.py         # Tells the story
-│     ├─ referee.py          # Reports what changed and what the hunters noticed
+│     ├─ referee.py          # Records items, injuries and location
+│     ├─ tracker.py          # Spots what the player gave away to the hunters
 │     ├─ hunter.py           # Plans the pursuit from what the hunters know
 │     └─ web_research.py     # Looks up real-world facts (OpenAI only)
 ├─ assets/                   # sample runs, favicon, etc.
@@ -113,7 +115,9 @@ location, inventory, injuries, evidence and log.
 ### 🔥 Surviving the hunt
 
 - **Heat** shows how close the hunters are. Being seen, leaving a trail or making noise raises it.
-  Moving on unseen and covering your tracks lowers it. Staying in one place lets them close in.
+  Moving on unseen and covering your tracks lowers it. Staying in one place lets them
+  close in, and digging up evidence gets noticed. Hide for too long and they
+  find a fresh lead, so when a way out opens, take it.
 - **Your phone can be tracked.** Heat won't drop far until you get rid of it.
 - At 100 heat you're **cornered**, and your next move decides whether you slip away or get caught.
 - Risky actions roll dice. Injuries and high heat make them harder, and a fourth injury ends the run.
@@ -123,7 +127,7 @@ Ways to win:
 | Ending        | What it takes                                                    |
 | :------------ | :--------------------------------------------------------------- |
 | Expose them   | Find 3 pieces of evidence, then get them to the press            |
-| Vanish        | Survive to turn 12, get heat down to 20, then leave for good     |
+| Vanish        | Survive to turn 12, get heat down to 25, then leave for good     |
 | Make a deal   | Survive to turn 8 with some evidence, then bargain for your life |
 
 ## 🧠 Tech Stack

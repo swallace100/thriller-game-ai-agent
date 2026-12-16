@@ -98,19 +98,22 @@ Copy `.env.example` to `.env`. `resources/openaiApiKey.env` is still read too.
 1. `rules.roll` rolls the dice. If the player is cornered, this decides whether they are caught.
 2. The narrator gets the story, the player's state, recent turns and secret directions (the dice,
    what the hunters are up to, which endings are open), and writes the scene.
-3. The referee reads the action and the scene and returns a `TurnUpdate`: what changed for the
-   player, and yes/no answers about what the hunters noticed.
+3. Two agents read the action and the scene side by side. The referee returns a `PlayerReport`: a
+   verdict on every item, plus injuries and location. The tracker returns a `HuntReport`: yes/no
+   answers about what the player gave away.
 4. `rules.py` turns that into heat, evidence and endings. If the story ended, an epilogue is added.
 5. Otherwise the Hunter plans its next move for the narrator to use next turn.
 6. The game is saved.
 
-If the narrator fails, nothing changes and the player can retry. If the referee, Hunter or
-epilogue fails, the story continues without it and a warning is logged.
+If the narrator fails, nothing changes and the player can retry. If the referee, tracker, Hunter
+or epilogue fails, the story continues without it and a warning is logged.
 
 ### Design rules worth keeping
 
 - **Agents describe, code decides.** Models answered "was the player seen?" reliably but rated
   danger badly, so every number lives in `rules.py`. Change the constants there to tune difficulty.
+- **Ask for a verdict on every item, not for changes.** Asked "what changed?", a 9B model missed
+  items in about one turn in six. Asked to judge each item in turn, it got nearly all of them right.
 - **The Hunter must not cheat.** It sees only `leads` and `last_known_location`, which
   `GameSession._add_leads` fills in when the player gives something away. Don't pass it anything else.
 
@@ -133,7 +136,8 @@ epilogue fails, the story continues without it and a warning is logged.
 │  ├─ ui_shared.py           # Shared CSS/HTML helpers for both UIs
 │  └─ agents/
 │     ├─ narrator.py         # Tells the story
-│     ├─ referee.py          # Reports what changed and what the hunters noticed
+│     ├─ referee.py          # Records items, injuries and location
+│     ├─ tracker.py          # Spots what the player gave away to the hunters
 │     ├─ hunter.py           # Plans the pursuit from what the hunters know
 │     └─ web_research.py     # Looks up real-world facts (OpenAI only)
 ├─ assets/                   # sample runs, favicon, etc.

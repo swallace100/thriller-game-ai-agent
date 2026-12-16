@@ -21,17 +21,19 @@ def hunt(fresh_thriller_modules, monkeypatch, tmp_path):
 
     from game import engine, rules
     from game.agents.hunter import HunterMove
-    from game.agents.referee import TurnUpdate
+    from game.agents.referee import PlayerReport
+    from game.agents.tracker import HuntReport
     from game.state import GameState
 
     class Hunt:
         pass
 
     h = Hunt()
-    h.rules, h.engine, h.TurnUpdate, h.GameState = rules, engine, TurnUpdate, GameState
+    h.rules, h.engine, h.GameState = rules, engine, GameState
     h.replies = {
         "Narrator Agent": "Rain hides you.",
-        "Referee Agent": TurnUpdate(summary="You waited."),
+        "Referee Agent": PlayerReport(summary="You waited."),
+        "Tracker Agent": HuntReport(),
         "Hunter Agent": HunterMove(plan="Sweep the block.", sign="A van idles."),
         "Epilogue Agent": "And that was the end.",
     }
@@ -53,8 +55,12 @@ def hunt(fresh_thriller_modules, monkeypatch, tmp_path):
     h.game = engine.GameSession(h.state, str(tmp_path / "save.json"), h.dice)
 
     def play(action="I act", **changes):
-        changes.setdefault("summary", "You acted.")
-        h.replies["Referee Agent"] = TurnUpdate(**changes)
+        gained, lost = changes.pop("items_gained", []), changes.pop("items_lost", [])
+        items = [{"name": n, "after_turn": "carried"} for n in gained]
+        items += [{"name": n, "after_turn": "gone"} for n in lost]
+        hunt = {k: changes.pop(k) for k in list(changes) if k in HuntReport.model_fields}
+        h.replies["Referee Agent"] = PlayerReport(summary="You acted.", items=items, **changes)
+        h.replies["Tracker Agent"] = HuntReport(**hunt)
         return h.game.take_turn(action)
 
     h.play = play
@@ -86,27 +92,86 @@ def test_roll(hunt, value, injuries, heat, expected):
 def test_moving_unseen_cools_the_trail(hunt):
     hunt.dice.value = 8
     hunt.play(location="rooftop")
-    assert hunt.state.heat == 40 + hunt.rules.HEAT_MOVED
+    assert hunt.state.heat == 40 + hunt.rules.HEAT_SEARCH + hunt.rules.HEAT_MOVED
 
 
 def test_a_clean_lucky_turn_cools_the_trail(hunt):
     hunt.play()
-    assert hunt.state.heat == 40 + hunt.rules.HEAT_CLEAN
+    assert hunt.state.heat == 40 + hunt.rules.HEAT_SEARCH + hunt.rules.HEAT_CLEAN
 
 
 def test_renaming_the_same_place_is_not_moving(hunt):
     hunt.state.location, hunt.dice.value = "alley", 8
     hunt.play(location="the dark alley")
-    assert hunt.state.heat == 40
+    assert hunt.state.heat == 40 + hunt.rules.HEAT_SEARCH
 
 
 def test_only_the_worst_mistake_counts_and_luck_halves_it(hunt):
     mistakes = dict(seen_by_hunters=True, left_trail=True, made_noise=True)
+    rules = hunt.rules
     hunt.play(**mistakes)
-    assert hunt.state.heat == 40 + hunt.rules.HEAT_SEEN // 2
+    assert hunt.state.heat == 40 + rules.HEAT_SEARCH + rules.HEAT_TRAIL // 2
     hunt.state.heat, hunt.dice.value = 40, 8
     hunt.play(**mistakes)
-    assert hunt.state.heat == 40 + hunt.rules.HEAT_SEEN
+    assert hunt.state.heat == 40 + rules.HEAT_SEARCH + rules.HEAT_TRAIL
+
+
+@pytest.mark.parametrize("dice, approached, cost", [(2, False, 25), (8, False, 10), (8, True, 25)])
+def test_the_dice_limit_sightings(hunt, dice, approached, cost):
+    hunt.dice.value = dice
+    hunt.play(seen_by_hunters=True, approached_hunters=approached)
+    assert hunt.state.heat == 40 + hunt.rules.HEAT_SEARCH + cost
+
+
+def test_hiding_for_long_gives_the_hunters_a_fresh_lead(hunt):
+    heat = []
+    hunt.state.heat = 25
+    for i in range(8):
+        hunt.play(location=f"hideout{i}")
+        heat.append(hunt.state.heat)
+    cold = hunt.rules.COLD_TURNS
+    assert all(h < hunt.rules.COLD for h in heat[: cold - 1])
+    assert heat[cold - 1] == hunt.rules.FRESH_LEAD_HEAT
+    assert "hideout" not in hunt.seen["Hunter Agent"][1]
+
+
+def test_cooling_slows_once_the_trail_is_cold(hunt):
+    hunt.state.heat = 20
+    hunt.play(location="rooftop", covered_tracks=True)
+    rules = hunt.rules
+    assert hunt.state.heat == 20 + rules.HEAT_SEARCH - (-rules.MAX_COOLING // 2)
+
+
+def test_an_open_way_out_does_not_shut_as_the_player_takes_it(hunt):
+    hunt.state.turn, hunt.state.heat, hunt.dice.value = 12, 25, 2
+    hunt.play(ending_attempt="vanished", seen_by_hunters=True)
+    assert hunt.state.ending == "vanished"
+
+
+def test_digging_up_evidence_gets_noticed(hunt):
+    hunt.state.turn, hunt.dice.value = 5, 8
+    hunt.play(evidence_found="payment order")
+    assert hunt.state.heat == 40 + hunt.rules.HEAT_SEARCH + hunt.rules.HEAT_EVIDENCE
+    hunt.play(evidence_found="another, too soon")
+    assert hunt.state.heat == 40 + 2 * hunt.rules.HEAT_SEARCH + hunt.rules.HEAT_EVIDENCE
+
+
+def test_hunters_leave_the_story_when_the_trail_is_cold(hunt):
+    hunt.play()  # the hunters now have a plan
+    hunt.state.heat = 10
+    hunt.play()
+    told = hunt.seen["Narrator Agent"][0]
+    assert "A van idles." not in told and "LOST the player" in told
+
+
+def test_lost_items_stay_lost(hunt):
+    hunt.state.add_item("phone")
+    hunt.play(items_lost=["phone"])
+    hunt.play()
+    told = hunt.seen["Narrator Agent"][0]
+    assert "No longer has: phone" in told and "never rings" in told
+    hunt.state.add_item("Phone")
+    assert hunt.state.lost_items == []
 
 
 def test_staying_put_heats_up(hunt):
@@ -157,6 +222,16 @@ def test_narrator_acts_out_the_hunters_plan(hunt):
     assert "A van idles." in hunt.seen["Narrator Agent"][0]
 
 
+def test_tracker_failure_keeps_the_players_changes(hunt):
+    hunt.replies["Referee Agent"] = type(hunt.replies["Referee Agent"])(
+        summary="You took it.", items=[{"name": "map", "after_turn": "carried"}]
+    )
+    hunt.replies["Tracker Agent"] = ValueError("bad json")
+    hunt.game.take_turn("I take the map")
+    assert [i.name for i in hunt.state.items] == ["map"]
+    assert hunt.state.heat <= 42
+
+
 def test_hunter_failure_keeps_the_old_plan(hunt):
     hunt.play()
     hunt.replies["Hunter Agent"] = ValueError("bad json")
@@ -176,6 +251,7 @@ def test_cornered_then_caught(hunt):
     hunt.play()
     assert hunt.state.ending == "captured"
     assert "final scene" in hunt.seen["Narrator Agent"][0]
+    assert hunt.state.history[-1]["content"].endswith("And that was the end.")
     with pytest.raises(hunt.engine.GameOver):
         hunt.play()
 
@@ -204,7 +280,7 @@ def test_evidence_takes_time_to_find(hunt):
     for i in range(8):
         hunt.play(evidence_found=f"file {i}")
         found.append(len(hunt.state.evidence))
-    assert found == [0, 0, 0, 1, 1, 1, 1, 2]
+    assert found == [0, 0, 1, 1, 1, 2, 2, 2]
 
 
 def test_endings_stay_locked_until_earned(hunt):

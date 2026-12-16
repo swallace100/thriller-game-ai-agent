@@ -11,30 +11,37 @@ import random
 from typing import TYPE_CHECKING, Dict, List, Literal, Optional
 
 if TYPE_CHECKING:
-    from game.agents.referee import TurnUpdate
+    from game.agents.tracker import HuntReport
     from game.state import GameState
 
 Outcome = Literal["success", "cost", "failure"]
 
 # --- Heat: how close the hunters are, 0 to 100 ---
 MAX_HEAT = 100
+COLD = 30  # below this the hunters have lost the player and stay out of the story
 HEAT_SEEN = 25
+HEAT_GLIMPSED = 10  # seen on a turn when the dice were on the player's side
 HEAT_TRAIL = 15
 HEAT_NOISE = 10
+HEAT_EVIDENCE = 10  # digging up the truth gets noticed
 HEAT_LINGERING = 5
+HEAT_SEARCH = 2  # the search widens a little every turn
 HEAT_MOVED = -10
 HEAT_COVERED = -15
 HEAT_CLEAN = -5  # a good roll and no mistakes
+COLD_TURNS = 4  # cold turns in a row before the hunters turn up a fresh lead
+FRESH_LEAD_HEAT = 40
+MAX_COOLING = -15  # per turn, and half that once the trail is cold
 LINGER_TURNS = 3  # turns in one place before the search starts to close in
 PHONE_FLOOR = 35  # heat can't drop below this while the phone gives the player away
 
 # --- Endings ---
 EVIDENCE_NEEDED = 3
-EVIDENCE_GAP = 3  # turns between pieces of evidence, so the trail takes work to follow
+EVIDENCE_GAP = 2  # no two finds back to back, so one lucky scene can't win the game
 MAX_INJURIES = 4
 DEAL_TURN = 8
 VANISH_TURN = 12
-VANISH_HEAT = 20
+VANISH_HEAT = 25
 
 
 def heat_label(heat: int) -> str:
@@ -42,7 +49,7 @@ def heat_label(heat: int) -> str:
         return "They're right on top of you"
     if heat >= 60:
         return "They're closing in"
-    if heat >= 30:
+    if heat >= COLD:
         return "They're searching nearby"
     return "The trail is going cold"
 
@@ -75,21 +82,38 @@ def same_place(a: str, b: str) -> bool:
     return first <= second or second <= first
 
 
-def heat_change(state: GameState, update: TurnUpdate, moved: bool, outcome: Outcome) -> int:
+def can_be_seen(outcome: Outcome, report: HuntReport) -> bool:
+    """Hunters fully spot the player only on a failed roll, or if the player goes to them."""
+    return outcome == "failure" or report.approached_hunters
+
+
+def heat_change(
+    state: GameState, report: HuntReport, moved: bool, outcome: Outcome, found_evidence: bool
+) -> int:
     """Heat gained or lost this turn. Call after the player's location is updated."""
     # Only the worst mistake counts, and a good roll softens it
-    mistakes = [
-        HEAT_SEEN if update.seen_by_hunters else 0,
-        HEAT_TRAIL if update.left_trail else 0,
-        HEAT_NOISE if update.made_noise else 0,
-    ]
-    change = max(mistakes)
+    seen = HEAT_SEEN if can_be_seen(outcome, report) else HEAT_GLIMPSED
+    mistake = max(
+        seen if report.seen_by_hunters else 0,
+        HEAT_TRAIL if report.left_trail else 0,
+        HEAT_NOISE if report.made_noise else 0,
+    )
+
+    cooling = 0
     if outcome == "success":
-        change = change // 2 if change else HEAT_CLEAN
-    if update.covered_tracks:
-        change += HEAT_COVERED
-    if moved and not update.seen_by_hunters:
-        change += HEAT_MOVED
+        cooling += 0 if mistake else HEAT_CLEAN
+        mistake //= 2
+    if report.covered_tracks:
+        cooling += HEAT_COVERED
+    if moved and not report.seen_by_hunters:
+        cooling += HEAT_MOVED
+    cooling = max(cooling, MAX_COOLING)
+    if state.heat < COLD:
+        cooling = -(-cooling // 2)
+
+    change = HEAT_SEARCH + mistake + cooling
+    if found_evidence:
+        change += HEAT_EVIDENCE
     if state.turns_here >= LINGER_TURNS:
         change += HEAT_LINGERING
     return change
@@ -99,6 +123,19 @@ def update_heat(state: GameState, change: int) -> None:
     floor = PHONE_FLOOR if has_tracked_phone(state) else 0
     state.heat = max(floor, min(MAX_HEAT, state.heat + change))
     state.cornered = state.heat >= MAX_HEAT
+
+
+def fresh_lead(state: GameState) -> bool:
+    """
+    Hiding well buys time, not safety: after a few cold turns the hunters pick up the trail
+    again. Keeps the game in waves of danger and relief, and makes a way out worth taking.
+    """
+    state.cold_turns = state.cold_turns + 1 if state.heat < COLD else 0
+    if state.cold_turns < COLD_TURNS:
+        return False
+    state.cold_turns = 0
+    state.heat = FRESH_LEAD_HEAT
+    return True
 
 
 def escape_corner(state: GameState, outcome: Outcome) -> None:
@@ -139,10 +176,15 @@ def locked_endings(state: GameState) -> Dict[str, Optional[str]]:
     }
 
 
-def ending_reached(state: GameState, attempt: str) -> Optional[str]:
-    """The ending this turn led to, if any. `attempt` is what the referee saw the player do."""
+def open_endings(state: GameState) -> List[str]:
+    return [ending for ending, missing in locked_endings(state).items() if missing is None]
+
+
+def ending_reached(state: GameState, attempt: str, open_before: List[str]) -> Optional[str]:
+    """
+    The ending this turn led to, if any. `attempt` is what the tracker saw the player do, and
+    `open_before` is what was open when they chose to do it: a way out never shuts mid-step.
+    """
     if len(state.injuries) >= MAX_INJURIES:
         return "collapsed"
-    if attempt in locked_endings(state) and locked_endings(state)[attempt] is None:
-        return attempt
-    return None
+    return attempt if attempt in open_before else None

@@ -11,7 +11,7 @@ def game(fresh_thriller_modules, monkeypatch, tmp_path):
     import agents
 
     from game import llm, router
-    from game.agents.referee import TurnUpdate
+    from game.agents.referee import PlayerReport
 
     monkeypatch.setenv("THRILLER_SAVE_DIR", str(tmp_path / "saves"))
     monkeypatch.setenv("LLM_PROVIDER", "openai")
@@ -21,10 +21,10 @@ def game(fresh_thriller_modules, monkeypatch, tmp_path):
 
     class Game:
         calls = []
-        update = TurnUpdate(summary="You waited.")
+        update = PlayerReport(summary="You waited.")
         narration = "The stairwell goes quiet."
 
-    Game.llm, Game.router, Game.TurnUpdate = llm, router, TurnUpdate
+    Game.llm, Game.router, Game.PlayerReport = llm, router, PlayerReport
     Game.calls = []
 
     async def run(agent, message, run_config=None):
@@ -36,6 +36,10 @@ def game(fresh_thriller_modules, monkeypatch, tmp_path):
 
     monkeypatch.setattr(agents.Runner, "run", staticmethod(run))
     return Game
+
+
+def carried_or_gone(items):
+    return [{"name": n, "after_turn": a} for n, a in items.items()]
 
 
 def names(state):
@@ -80,12 +84,11 @@ def test_every_turn_uses_the_same_event_loop(game):
 def test_referee_update_is_applied(game):
     r = game.router.Router()
     gid, state = r.open()
-    game.update = game.TurnUpdate(
+    game.update = game.PlayerReport(
         summary="You fought your way out.",
-        items_gained=["kitchen knife", "Phone", "flare"],
-        items_lost=["flare"],
         injuries_gained=["cut hand"],
         location="fire escape",
+        items=carried_or_gone({"kitchen knife": "carried", "Phone": "carried", "flare": "gone"}),
     )
     r.handle(gid, "fight")
     assert names(state) == ["phone", "kitchen knife"]
@@ -93,8 +96,10 @@ def test_referee_update_is_applied(game):
     assert state.location == "fire escape"
     assert state.game_log[-1].entry == "You fought your way out."
 
-    game.update = game.TurnUpdate(
-        summary="You patched up.", items_lost=["knife"], injuries_healed=["Cut hand"]
+    game.update = game.PlayerReport(
+        summary="You patched up.",
+        injuries_healed=["Cut hand"],
+        items=carried_or_gone({"knife": "gone"}),
     )
     r.handle(gid, "bandage")
     assert names(state) == ["phone"]
@@ -136,7 +141,9 @@ def test_players_do_not_share_state(game):
     r = game.router.Router()
     a, state_a = r.open()
     b, state_b = r.open()
-    game.update = game.TurnUpdate(summary="You grabbed it.", items_gained=["keycard"])
+    game.update = game.PlayerReport(
+        summary="You grabbed it.", items=carried_or_gone({"keycard": "carried"})
+    )
     r.handle(a, "grab keycard")
     assert "keycard" in names(state_a)
     assert names(state_b) == ["phone"] and state_b.history == []

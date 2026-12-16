@@ -1,22 +1,25 @@
 """
-Runs one player's game: narrate the turn, let the referee record it, apply the rules,
+Runs one player's game: narrate the turn, let the referee and tracker report on it, apply
+the rules,
 let the hunters respond, then save.
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import random
 import re
 import threading
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 from agents import Agent, Runner
 
 from game import rules
 from game.agents.hunter import HunterMove, hunter_input, make_hunter
 from game.agents.narrator import make_epilogue, make_narrator
-from game.agents.referee import TurnUpdate, apply_update, make_referee, referee_input
+from game.agents.referee import PlayerReport, apply_report, make_referee, referee_input
+from game.agents.tracker import HuntReport, make_tracker, tracker_input
 from game.agents.web_research import make_web_research_agent
 from game.config import HISTORY_TURNS
 from game.content import ENDINGS
@@ -92,6 +95,7 @@ class GameSession:
             state.turn += 1
             state.ending = "captured"
             state.log("You were captured.")
+            reply = f"{reply}\n\n{await self._epilogue('captured', [*recent, turn], reply)}"
         else:
             await self._settle(action, reply, outcome)
             if state.ending:
@@ -104,47 +108,50 @@ class GameSession:
     async def _settle(self, action: str, reply: str, outcome: rules.Outcome) -> None:
         """Record the turn and work out what it means for the hunt."""
         state = self.state
-        update = await self._referee(action, reply)
+        player, hunt = await asyncio.gather(
+            self._referee(action, reply), self._tracker(action, reply)
+        )
         before = state.location
         can_find_evidence = rules.can_find_evidence(state)
+        open_endings = rules.open_endings(state)
 
-        apply_update(state, update)
+        apply_report(state, player)
         state.turn += 1
         moved = not rules.same_place(state.location, before)
         state.turns_here = 0 if moved else state.turns_here + 1
-        if update.evidence_found and can_find_evidence:
-            state.evidence.append(update.evidence_found)
+        found_evidence = bool(hunt.evidence_found) and can_find_evidence
+        if found_evidence:
+            state.evidence.append(hunt.evidence_found)
             state.last_evidence_turn = state.turn
 
         if state.cornered:
             rules.escape_corner(state, outcome)
         else:
-            rules.update_heat(state, rules.heat_change(state, update, moved, outcome))
-            self._add_leads(update)
-        state.ending = rules.ending_reached(state, update.ending_attempt) or ""
+            change = rules.heat_change(state, hunt, moved, outcome, found_evidence)
+            rules.update_heat(state, change)
+            self._add_leads(hunt)
+        state.ending = rules.ending_reached(state, hunt.ending_attempt, open_endings) or ""
+        if not state.ending and rules.fresh_lead(state):
+            # Vague on purpose: the hunters learn the player is out there, not where
+            state.leads.append("An informant swears they saw the fugitive, alive and on the move.")
 
-    def _add_leads(self, update: TurnUpdate) -> None:
+    def _add_leads(self, hunt: HuntReport) -> None:
         """Tell the hunters only what this turn gave away."""
         state = self.state
-        exposed = update.seen_by_hunters or update.left_trail or update.made_noise
+        exposed = hunt.seen_by_hunters or hunt.left_trail or hunt.made_noise
         if exposed:
-            state.leads.append(update.trace or f"The fugitive was active near {state.location}.")
+            state.leads.append(hunt.trace or f"The fugitive was active near {state.location}.")
         elif rules.has_tracked_phone(state):
             state.leads.append(f"The fugitive's phone is pinging at {state.location}.")
         if exposed or rules.has_tracked_phone(state):
             state.last_known_location = state.location
 
     async def _move_hunters(self) -> None:
-        state = self.state
-        try:
-            result = await Runner.run(make_hunter(), hunter_input(state), run_config=run_config())
-            if isinstance(result.final_output, HunterMove):
-                state.hunter_plan = result.final_output.plan
-                state.hunter_sign = result.final_output.sign
-                return
-            logger.warning("Hunter returned no structured move")
-        except Exception:
-            logger.warning("Hunter failed; keeping the previous plan", exc_info=True)
+        """Let the hunters plan. If that fails, they carry on with the previous plan."""
+        move = await self._report(make_hunter(), hunter_input(self.state))
+        if isinstance(move, HunterMove):
+            self.state.hunter_plan = move.plan
+            self.state.hunter_sign = move.sign
 
     async def _epilogue(self, ending: str, messages: List[Dict[str, str]], reply: str) -> str:
         messages = [
@@ -165,18 +172,29 @@ class GameSession:
         result = await Runner.run(agent, messages, run_config=run_config())
         return _scrub_tool_meta(str(result.final_output or ""))
 
-    async def _referee(self, action: str, reply: str) -> TurnUpdate:
+    # The player already has a good story beat, so a failed report never loses the turn
+
+    async def _referee(self, action: str, reply: str) -> PlayerReport:
+        report = await self._report(make_referee(), referee_input(self.state, action, reply))
+        if isinstance(report, PlayerReport):
+            return report
+        return PlayerReport(summary=f"You tried: {action}")
+
+    async def _tracker(self, action: str, reply: str) -> HuntReport:
+        report = await self._report(make_tracker(), tracker_input(self.state, action, reply))
+        return report if isinstance(report, HuntReport) else HuntReport()
+
+    @staticmethod
+    async def _report(agent: Agent, message: str) -> Any:
+        """Ask an agent for a structured report. Returns None, with a warning, if it fails."""
         try:
-            result = await Runner.run(
-                make_referee(), referee_input(self.state, action, reply), run_config=run_config()
-            )
-            if isinstance(result.final_output, TurnUpdate):
-                return result.final_output
-            logger.warning("Referee returned no structured update")
+            result = await Runner.run(agent, message, run_config=run_config())
         except Exception:
-            # The player already has a good story beat; don't lose it over bookkeeping
-            logger.warning("Referee failed; inventory not updated this turn", exc_info=True)
-        return TurnUpdate(summary=f"You tried: {action}")
+            logger.warning("%s failed this turn", agent.name, exc_info=True)
+            return None
+        if isinstance(result.final_output, str):
+            logger.warning("%s returned no structured report", agent.name)
+        return result.final_output
 
 
 _DEFAULT_SESSION = GameSession(default_state)

@@ -31,7 +31,8 @@ You know ONLY what is in LEADS and LAST KNOWN LOCATION. Never assume you know an
 React to the newest lead. If the leads are old or thin, guess, spread out, and risk being wrong.
 Do not repeat your PREVIOUS PLAN: press it further or change it.
 
-Write about "the fugitive" in the third person.
+The hunters are YOUR agents; they work together and never act against each other. Write about
+"the fugitive" in the third person.
 
 - plan: one sentence. What your agents do next, and where.
 - sign: one sentence. Something small the fugitive could notice if your agents got near them, such

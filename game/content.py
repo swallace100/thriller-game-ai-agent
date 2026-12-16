@@ -38,7 +38,8 @@ ENDINGS = {
     "captured": (
         "🩸 Captured",
         "They finally have you. The billionaire will live a little longer.",
-        "The hunters take the player alive. End on the player realizing what comes next.",
+        "The hunters hold the player down, restrain them and load them into a van. There is no way "
+        "out. End on the player, already captured, realizing what comes next.",
     ),
     "collapsed": (
         "🩸 Collapsed",
