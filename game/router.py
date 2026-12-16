@@ -9,7 +9,8 @@ import os
 import re
 import threading
 import uuid
-from typing import Dict, Optional, Tuple
+from dataclasses import dataclass
+from typing import Dict, Iterator, Optional, Tuple
 
 from game.engine import GameOver, GameSession
 from game.llm import config_problem, explain_error
@@ -24,6 +25,14 @@ _GAME_ID = re.compile(r"[0-9a-f]{32}")
 
 def _save_path(game_id: str) -> str:
     return os.path.join(os.getenv("THRILLER_SAVE_DIR") or "saves", f"{game_id}.json")
+
+
+@dataclass
+class Turn:
+    """Progress on a turn: the scene so far, or why there isn't one."""
+
+    scene: str = ""
+    problem: str = ""
 
 
 class Router:
@@ -55,28 +64,33 @@ class Router:
             logger.exception("Could not read save %s; starting a new game", path)
             return None
 
-    def handle(self, game_id: str, message: str) -> Optional[str]:
+    def play(self, game_id: str, message: str) -> Iterator[Turn]:
         """
-        Play one turn. Returns None on success (the reply is in the game's history),
-        or a message for the player if the turn did not happen.
+        Play one turn. Yields the scene as soon as it is written, then again when the turn is
+        resolved and saved. If the turn can't be played, yields the problem instead.
         """
         text = (message or "").strip()
-        if not text:
-            return f"Say something like: {TIP_TEXT}"
         problem = config_problem()
-        if problem:
-            return f"⚠️ {problem}"
         session = self._sessions.get(game_id)
-        if session is None:
-            return "⚠️ This game is no longer open. Reload the page to continue."
-        try:
-            session.take_turn(text)
-            return None
-        except GameOver as e:
-            return str(e)
-        except Exception as e:
-            logger.exception("Turn failed")
-            return f"⚠️ {explain_error(e)}"
+        if not text:
+            yield Turn(problem=f"Say something like: {TIP_TEXT}")
+        elif problem:
+            yield Turn(problem=f"⚠️ {problem}")
+        elif session is None:
+            yield Turn(problem="⚠️ This game is no longer open. Reload the page to continue.")
+        else:
+            try:
+                for scene in session.play(text):
+                    yield Turn(scene=scene)
+            except GameOver as e:
+                yield Turn(problem=str(e))
+            except Exception as e:
+                logger.exception("Turn failed")
+                yield Turn(problem=f"⚠️ {explain_error(e)}")
+
+    def handle(self, game_id: str, message: str) -> Optional[str]:
+        """Play one turn to the end. Returns None, or the problem if it could not be played."""
+        return list(self.play(game_id, message))[-1].problem or None
 
 
 # One per process, shared by every player

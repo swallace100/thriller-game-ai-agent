@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import gradio as gr
 
-from game import rules
+from game import rules, story
 from game.content import ENDINGS
 from game.state import GameState
 
@@ -212,15 +212,24 @@ def status_markdown(state: GameState) -> str:
         title, line, _ = ENDINGS[state.ending]
         head = [f"### {title}", line, f"*You lasted {state.turn} turns.*"]
     else:
-        head = [_heat_markdown(state), f"**Ways out**\n\n{bullets(_ways_out(state), '')}"]
+        number, name = story.act(state)
+        head = [
+            f"### Act {number}: {name}",
+            _heat_markdown(state),
+            f"**Ways out**\n\n{bullets(_ways_out(state), '')}",
+        ]
+    board = [f"✅ {e}" for e in state.evidence]
+    board += [f"❓ {p.hint}" for p in state.case.pieces if p.known and not p.found]
+    people = [f"{p.name}, {p.role}: *{story.trust_label(p)}*" for p in state.people]
     return "\n\n".join(
         [
             *head,
+            f"**Clue board** {len(state.evidence)}/{rules.EVIDENCE_NEEDED} evidence\n\n"
+            f"{bullets(board, 'Nothing yet. Who is hunting you, and why?')}",
+            f"**People**\n\n{bullets(people, 'Nobody you can name')}",
             f"**Location**\n\n{state.location or '*Unknown*'}",
             f"**Inventory**\n\n{bullets(items, 'Empty')}",
             f"{injuries}\n\n{bullets(state.injuries, 'None')}",
-            f"**Evidence** {len(state.evidence)}/{rules.EVIDENCE_NEEDED}\n\n"
-            f"{bullets(state.evidence, 'None yet')}",
             f"**Log**\n\n{bullets(recent, 'Nothing yet')}",
         ]
     )

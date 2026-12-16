@@ -40,16 +40,17 @@ Answer true only if the narration shows it happened THIS turn. Most turns, most 
   False if the hunters came to the player.
 - made_noise: the player did something loud enough to be heard streets away, such as a gunshot, a
   crash, an alarm or a shout. False for footsteps, crawling, whispering, doors and quiet work.
-- left_trail: the player did something that can be traced, such as using a bank card, making a call,
-  logging in, giving a real name, or being clearly seen by a camera or a witness who will talk.
+- left_trail: the player left a record the hunters can look up: they used a bank card, made a call,
+  logged in, signed their real name, or the narration says a camera recorded them.
+  False for talking to people, walking, taking a train, and hunters simply being close by.
 - covered_tracks: the player deliberately hid their trail, such as destroying a phone, changing
   their appearance, laying a false trail, or losing someone who was following them.
   Merely hiding, waiting or walking quietly is false.
 - trace: if seen_by_hunters, made_noise or left_trail is true, one short sentence saying what the hunters now know,
   including where it happened. Otherwise null.
-- evidence_found: if the player obtained NEW proof of who is behind the hunt or what they have done,
+- evidence_found: if the player now holds or has seen for themselves NEW proof of who is behind the hunt or what they have done,
   such as a document, recording or confession, a short name that says what it proves, such as
-  "payment order signed by Hale". Suspicions, gear and broken objects are not proof. Otherwise null.
+  "payment order signed by Hale". Being told something, suspicions, gear and broken objects are not proof. Otherwise null.
 - ending_attempt: "exposed" if a journalist, editor or the public now has the player's evidence. It
   counts as soon as they take it, even if nothing is printed yet or hunters are closing in;
   "vanished" if the player left for good to start a new life; "deal" if the player and the

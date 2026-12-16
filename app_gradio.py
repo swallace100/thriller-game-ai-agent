@@ -48,18 +48,22 @@ def new_game():
 
 
 def play(message, game_id):
-    """Show the player's action at once, then the result when the turn is done."""
+    """Show the action at once, the scene when it is written, then what it changed."""
     game_id, state = ROUTER.open(game_id)
     shown = [*_messages(state), {"role": "user", "content": message}]
     yield game_id, "", [*shown, {"role": "assistant", "content": "…"}], gr.skip()
 
-    problem = ROUTER.handle(game_id, message)
-    if problem:
-        # The turn didn't happen: give the player their text back
-        failed = [*shown, {"role": "assistant", "content": problem}]
-        yield game_id, _box(state, message), failed, gr.skip()
-    else:
-        yield game_id, _box(state), _messages(state), status_markdown(state)
+    for turn in ROUTER.play(game_id, message):
+        if turn.problem:
+            # The turn didn't happen: give the player their text back
+            failed = [*shown, {"role": "assistant", "content": turn.problem}]
+            yield game_id, _box(state, message), failed, status_markdown(state)
+            return
+        # Leave the box alone from here on: the player may already be typing their next move
+        scene = [*shown, {"role": "assistant", "content": turn.scene}]
+        yield game_id, gr.skip(), scene, f"⏳ *The world reacts…*\n\n{status_markdown(state)}"
+    box = _box(state) if state.ending else gr.skip()
+    yield game_id, box, _messages(state), status_markdown(state)
 
 
 def build_app():

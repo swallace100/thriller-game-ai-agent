@@ -11,6 +11,8 @@ from copy import deepcopy
 from dataclasses import asdict, dataclass, field
 from typing import Any, Dict, List, Literal, Optional
 
+from game.story import Case, Character, Piece, deal_case
+
 GameLogCategory = Literal["event", "discovery", "decision", "question", "item", "ambient"]
 ResearchCategory = Literal["info", "symbol", "historical", "technical", "psychological", "warning"]
 
@@ -56,6 +58,12 @@ _PLAIN_FIELDS = (
     "last_known_location",
     "hunter_plan",
     "hunter_sign",
+    "present",
+    "beat",
+    "last_beat",
+    "last_beat_turn",
+    "chronicle",
+    "archived",
     "history",
 )
 
@@ -86,6 +94,16 @@ class GameState:
     last_known_location: str = OPENING_LOCATION
     hunter_plan: str = ""
     hunter_sign: str = ""
+    # The hidden story (see story.py) and the people in it
+    case: Case = field(default_factory=deal_case)
+    people: List[Character] = field(default_factory=list)
+    present: List[str] = field(default_factory=list)  # names of those in the scene
+    beat: str = ""  # what the director wants to happen next
+    last_beat: str = ""
+    last_beat_turn: int = 0
+    # Events up to game_log[archived] are summed up in the chronicle
+    chronicle: str = ""
+    archived: int = 0
     # The story so far, as {"role": "user" | "assistant", "content": ...} messages
     history: List[Dict[str, str]] = field(default_factory=list)
 
@@ -135,6 +153,8 @@ class GameState:
             "game_log": [asdict(e) for e in self.game_log],
             "research_log": [asdict(e) for e in self.research_log],
             "items": [asdict(i) for i in self.items],
+            "case": asdict(self.case),
+            "people": [asdict(p) for p in self.people],
             **{name: deepcopy(getattr(self, name)) for name in _PLAIN_FIELDS},
         }
 
@@ -147,6 +167,10 @@ class GameState:
             state.research_log.append(ResearchLogEntry(**e))
         for i in data.get("items", []):
             state.items.append(InventoryItem(**i))
+        if "case" in data:
+            pieces = [Piece(**p) for p in data["case"]["pieces"]]
+            state.case = Case(**{**data["case"], "pieces": pieces})
+        state.people = [Character(**p) for p in data.get("people", [])]
         for name in _PLAIN_FIELDS:
             if name in data:  # saves from older versions lack the newer fields
                 setattr(state, name, deepcopy(data[name]))

@@ -14,14 +14,20 @@ class Dice:
     def randint(self, low, high):
         return self.value
 
+    def choices(self, options, weights):
+        return ["ordinary"]
+
 
 @pytest.fixture
 def hunt(fresh_thriller_modules, monkeypatch, tmp_path):
     import agents
 
     from game import engine, rules
+    from game.agents.character import Treatment
+    from game.agents.director import Beat
     from game.agents.hunter import HunterMove
     from game.agents.referee import PlayerReport
+    from game.agents.scribe import SceneReport
     from game.agents.tracker import HuntReport
     from game.state import GameState
 
@@ -36,6 +42,11 @@ def hunt(fresh_thriller_modules, monkeypatch, tmp_path):
         "Tracker Agent": HuntReport(),
         "Hunter Agent": HunterMove(plan="Sweep the block.", sign="A van idles."),
         "Epilogue Agent": "And that was the end.",
+        "Scribe Agent": SceneReport(),
+        "Character Agent": "Rosa shrugs.",
+        "Treatment Agent": Treatment(treatment="neutral"),
+        "Director Agent": Beat(beat="The lights go out."),
+        "Archivist Agent": "You ran, and you kept running.",
     }
     h.seen = {}
 
@@ -150,9 +161,9 @@ def test_an_open_way_out_does_not_shut_as_the_player_takes_it(hunt):
 
 def test_digging_up_evidence_gets_noticed(hunt):
     hunt.state.turn, hunt.dice.value = 5, 8
-    hunt.play(evidence_found="payment order")
+    hunt.play(evidence_found="a lab report")
     assert hunt.state.heat == 40 + hunt.rules.HEAT_SEARCH + hunt.rules.HEAT_EVIDENCE
-    hunt.play(evidence_found="another, too soon")
+    hunt.play(evidence_found=hunt.state.case.pieces[1].proof[0])  # too soon
     assert hunt.state.heat == 40 + 2 * hunt.rules.HEAT_SEARCH + hunt.rules.HEAT_EVIDENCE
 
 
@@ -277,8 +288,9 @@ def test_failed_turn_changes_nothing(hunt):
 
 def test_evidence_takes_time_to_find(hunt):
     found = []
-    for i in range(8):
-        hunt.play(evidence_found=f"file {i}")
+    for _ in range(8):
+        piece = next(p for p in hunt.state.case.pieces if not p.found)
+        hunt.play(evidence_found=piece.proof[0])
         found.append(len(hunt.state.evidence))
     assert found == [0, 0, 1, 1, 1, 2, 2, 2]
 

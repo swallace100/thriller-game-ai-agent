@@ -9,6 +9,7 @@ from ..config import LOG_ENTRIES
 from ..content import ENDINGS, GAME_STORY, NARRATOR_INTRO
 from ..llm import agent_options, get_settings
 from ..state import GameState
+from ..story import Character, act, next_clue
 from ..tools import make_query_web_research_tool
 
 RESEARCH_HINT = """
@@ -59,7 +60,51 @@ def _hunter_directions(state: GameState, outcome: rules.Outcome) -> list[str]:
     return lines
 
 
-def turn_directions(state: GameState, outcome: rules.Outcome) -> str:
+def _case_directions(state: GameState, outcome: rules.Outcome) -> list[str]:
+    """Where proof and leads can turn up, so the mystery has one answer and can be solved."""
+    case = state.case
+    if state.evidence:
+        lines = [f"- The billionaire is {case.villain}, who runs the hunt through {case.company}."]
+    else:
+        # Told the name, a small model has the player blurt it out long before they learn it
+        lines = ["- Nobody here knows the billionaire's name or company. Never make one up."]
+    unfound = [p for p in case.pieces if not p.found]
+    if unfound and len(state.evidence) < rules.EVIDENCE_NEEDED:
+        if rules.can_find_evidence(state):
+            places = "; ".join(f"at {p.where}: {p.what}" for p in unfound)
+            lines.append(
+                f"- Proof exists ONLY in these places: {places}. If the player searches one of "
+                "them, let them find it there and say exactly what it is. Nowhere else has proof."
+            )
+        else:
+            lines.append("- The player finds no new proof this turn.")
+    clue = next_clue(state)
+    if clue and outcome != "failure":
+        lines.append(
+            "- If the player investigates, searches for answers or asks someone about the hunt, "
+            f"let them learn this: {clue.hint} Otherwise don't bring it up."
+        )
+    return lines
+
+
+def _people_directions(state: GameState, person: Optional[Character], does: str) -> list[str]:
+    lines = []
+    if person and does:
+        lines.append(
+            f"- {person.name}, {person.role}, is here and reacts like this: {does} Show it, with "
+            "their words, unless the player has made it impossible."
+        )
+    others = [
+        f"{p.name} ({p.role})" for p in state.people if p.name in state.present and p is not person
+    ]
+    if others:
+        lines.append(f"- Also here: {', '.join(others)}.")
+    return lines
+
+
+def turn_directions(
+    state: GameState, outcome: rules.Outcome, person: Optional[Character] = None, does: str = ""
+) -> str:
     """What the rules have decided about this turn, for the narrator to act out."""
     if state.cornered and outcome == "failure":
         return (
@@ -83,21 +128,17 @@ def turn_directions(state: GameState, outcome: rules.Outcome) -> str:
         if rules.has_tracked_phone(state):
             lines.append("- The hunters are tracking the player's phone. Hint at it now and then.")
 
-        if state.turns_here >= rules.LINGER_TURNS - 1:
+        lines += _people_directions(state, person, does)
+        if state.beat:
+            lines.append(f"- Make this happen, if it fits the player's action: {state.beat}")
+        elif state.turns_here >= rules.LINGER_TURNS - 1:
             lines.append(
                 "- This scene has gone on long enough. Open a clear way out to a different kind of "
                 "place, such as a street, a diner, a clinic, a library or a train. If the player "
                 "is already leaving, have them arrive there now."
             )
 
-    if len(state.evidence) < rules.EVIDENCE_NEEDED:
-        lines.append(
-            "- If the player searches or questions someone for answers, let them find one concrete "
-            "piece of proof that names a person, a company or a crime behind the hunt."
-            if rules.can_find_evidence(state)
-            else "- The player finds no new proof about the conspiracy this turn, only hints of "
-            "where to look."
-        )
+    lines += _case_directions(state, outcome)
     for ending, missing in rules.locked_endings(state).items():
         if missing:
             lines.append(f"- {ENDING_NAMES[ending].capitalize()} can't succeed yet.")
@@ -110,10 +151,20 @@ def turn_directions(state: GameState, outcome: rules.Outcome) -> str:
     return "\n".join(lines)
 
 
+def _story_so_far(state: GameState) -> str:
+    events = state.game_log[state.archived :][-LOG_ENTRIES:]
+    recent = "\n".join(f"- {e.entry}" for e in events)
+    return "\n".join(part for part in (state.chronicle, recent) if part) or "- (nothing yet)"
+
+
 def make_narrator(
-    state: GameState, outcome: rules.Outcome, web_agent: Optional[Agent] = None
+    state: GameState,
+    outcome: rules.Outcome,
+    person: Optional[Character] = None,
+    does: str = "",
+    web_agent: Optional[Agent] = None,
 ) -> Agent:
-    log = "\n".join(f"- {e.entry}" for e in state.game_log[-LOG_ENTRIES:]) or "- (nothing yet)"
+    number, title = act(state)
     instructions = f"""
 You are the narrator and game master for a text thriller.
 
@@ -123,8 +174,8 @@ World:
 Opening scene (the player has already read this):
 {NARRATOR_INTRO}
 
-What has happened so far:
-{log}
+What has happened so far (act {number}, {title}):
+{_story_so_far(state)}
 
 The player right now:
 - Location: {state.location or "unknown"}
@@ -134,7 +185,7 @@ The player right now:
 - Evidence found: {", ".join(state.evidence) or "none"}
 
 This turn (secret directions; act them out, never mention them):
-{turn_directions(state, outcome)}
+{turn_directions(state, outcome, person, does)}
 
 Rules:
 - Continue from the last scene. Keep names, places and facts consistent with what has happened.
@@ -161,7 +212,6 @@ Rules:
 
 def make_epilogue(state: GameState, ending: str) -> Agent:
     """Writes the last scene once the rules have decided how the game ends."""
-    log = "\n".join(f"- {e.entry}" for e in state.game_log[-LOG_ENTRIES:])
     return Agent(
         name="Epilogue Agent",
         instructions=f"""
@@ -170,8 +220,12 @@ You write the final scene of a text thriller, in the second person and present t
 World:
 {GAME_STORY}
 
+The billionaire: {state.case.villain}, of {state.case.company}
+
 What happened:
-{log}
+{_story_so_far(state)}
+
+People the player met: {", ".join(f"{p.name} ({p.role})" for p in state.people) or "nobody"}
 
 Evidence the player found: {", ".join(state.evidence) or "none"}
 

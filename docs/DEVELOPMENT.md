@@ -80,7 +80,7 @@ Copy `.env.example` to `.env`. `resources/openaiApiKey.env` is still read too.
 | `LLM_MODEL`            | Required for local models. For OpenAI, unset means the Agents SDK's default.     |
 | `LLM_BASE_URL`         | Required for `custom`; overrides the default address of the others.              |
 | `LLM_API_KEY`          | Only if a non-OpenAI server needs one.                                           |
-| `LLM_REFEREE_MODEL`    | A different model for the referee. Defaults to `LLM_MODEL`.                      |
+| `LLM_REFEREE_MODEL`    | A different model for the referee, tracker, scribe and treatment agents.         |
 | `LLM_REASONING_EFFORT` | Defaults to `none` for Ollama, because hidden thinking makes turns much slower.  |
 | `THRILLER_SAVE_DIR`    | Where players' games are saved. Defaults to `saves/`.                            |
 | `THRILLER_SAVE_PATH`   | Save file for `engine.respond_narrator`, the script and notebook entry point.    |
@@ -89,24 +89,37 @@ Copy `.env.example` to `.env`. `resources/openaiApiKey.env` is still read too.
 ### Local model tips
 
 - The model must support structured output (JSON schema), which the referee relies on.
-- Each turn sends only the last few turns plus the log (`HISTORY_TURNS` and `LOG_ENTRIES` in
-  `game/config.py`). If a model forgets recent events, raise the server's context window
+- Each turn sends only the last few turns, a summary and the recent log (`HISTORY_TURNS` and
+  `LOG_ENTRIES` in `game/config.py`). At turn 20 that was about 2,700 tokens, which fits Ollama's
+  default 4,096. If a model forgets recent events, raise the server's context window
   (for Ollama, `OLLAMA_CONTEXT_LENGTH=8192`).
 
 ## How a turn works
 
-1. `rules.roll` rolls the dice. If the player is cornered, this decides whether they are caught.
-2. The narrator gets the story, the player's state, recent turns and secret directions (the dice,
-   what the hunters are up to, which endings are open), and writes the scene.
-3. Two agents read the action and the scene side by side. The referee returns a `PlayerReport`: a
-   verdict on every item, plus injuries and location. The tracker returns a `HuntReport`: yes/no
-   answers about what the player gave away.
-4. `rules.py` turns that into heat, evidence and endings. If the story ended, an epilogue is added.
-5. Otherwise the Hunter plans its next move for the narrator to use next turn.
-6. The game is saved.
+**Narrate**
 
-If the narrator fails, nothing changes and the player can retry. If the referee, tracker, Hunter
-or epilogue fails, the story continues without it and a warning is logged.
+1. `rules.roll` rolls the dice. If the player is cornered, this decides whether they are caught.
+2. If someone is with the player, a character agent says how they react. Their secret, and whether
+   it comes out this turn, is decided in `story.py`.
+3. The narrator gets the story, the player's state, recent turns and secret directions (the dice,
+   the character's reaction, the hunters, the Director's twist, where proof can be found, which
+   endings are open), and writes the scene. The UI shows it straight away.
+
+**Resolve**, while the player reads
+
+4. Up to four agents report side by side. The referee returns a `PlayerReport`: a verdict on every
+   item, plus injuries and location. The tracker returns a `HuntReport`: yes/no answers about what
+   the player gave away. The scribe returns a `SceneReport`: who is in the scene. The treatment
+   agent says whether the player was kind or harsh to the person they are with.
+5. `rules.py` and `story.py` turn that into heat, trust, clues, evidence and endings. If the story
+   ended, an epilogue is added.
+6. Otherwise the Hunter plans its next move. Every few turns the Director also plans a twist, and
+   the Archivist folds old log entries into `state.chronicle`.
+7. The game is saved.
+
+If the narrator fails, nothing changes and the player can retry. If any other agent fails, the story
+continues without it and a warning is logged. If the player leaves after reading the scene, the
+turn still counts.
 
 ### Design rules worth keeping
 
@@ -116,6 +129,14 @@ or epilogue fails, the story continues without it and a warning is logged.
   items in about one turn in six. Asked to judge each item in turn, it got nearly all of them right.
 - **The Hunter must not cheat.** It sees only `leads` and `last_known_location`, which
   `GameSession._add_leads` fills in when the player gives something away. Don't pass it anything else.
+
+- **Give a judge only what it should judge.** Asked how it felt about the player, a character just
+  echoed how tense the scene was (68% right). An agent that sees only the player's action was right
+  44 times out of 47.
+- **Check claims in code when you can.** A clue is learned when the scene names its part of town, and
+  proof counts only where the case put it. Agents marked clues nobody had mentioned.
+- **Don't tell the narrator what the player mustn't know yet.** Given the villain's name, it had the
+  player blurt it out on turn 6.
 
 ## Project layout (high level)
 
@@ -130,15 +151,20 @@ or epilogue fails, the story continues without it and a warning is logged.
 │  ├─ state.py               # GameState + save/load helpers
 │  ├─ tools.py               # Research tool for the narrator
 │  ├─ rules.py               # Heat, dice, evidence and endings (plain code, no AI)
-│  ├─ engine.py              # GameSession: narrate, referee, rules, hunters, save
+│  ├─ story.py               # The case, characters' secrets and the acts (plain code, no AI)
+│  ├─ engine.py              # GameSession: plays a turn from dice to save
 │  ├─ runtime.py             # Shared event loop for agent calls
 │  ├─ router.py              # Finds each player's game for the UIs
 │  ├─ ui_shared.py           # Shared CSS/HTML helpers for both UIs
 │  └─ agents/
 │     ├─ narrator.py         # Tells the story
+│     ├─ character.py        # Plays the people you meet, and judges how you treat them
 │     ├─ referee.py          # Records items, injuries and location
 │     ├─ tracker.py          # Spots what the player gave away to the hunters
+│     ├─ scribe.py           # Keeps track of who is in the scene
 │     ├─ hunter.py           # Plans the pursuit from what the hunters know
+│     ├─ director.py         # Plans the next twist to keep the pace up
+│     ├─ archivist.py        # Sums up old events so long games fit in memory
 │     └─ web_research.py     # Looks up real-world facts (OpenAI only)
 ├─ assets/                   # sample runs, favicon, etc.
 ├─ docs/

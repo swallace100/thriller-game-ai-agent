@@ -20,6 +20,9 @@
 - Conversational, AI-driven narrative
 - Plays on OpenAI or on a local model (Ollama, LM Studio, any OpenAI-compatible server)
 - A Hunter agent that plans the pursuit using only the clues you leave behind
+- A new mystery every game: who is behind the hunt, and where the proof is hidden
+- Characters with their own wants, memories and secrets. Some will help you; some will sell you out
+- A Director agent that adds twists, and an Archivist agent that remembers long games
 - Heat, dice rolls, evidence to find, and five endings
 - A Tracker agent that spots what you gave away: noise, sightings, paper trails
 - A referee agent tracks your inventory, injuries, location and log, shown beside the story
@@ -41,15 +44,20 @@
 │  ├─ state.py               # GameState + save/load helpers
 │  ├─ tools.py               # Research tool for the narrator
 │  ├─ rules.py               # Heat, dice, evidence and endings (plain code, no AI)
-│  ├─ engine.py              # GameSession: narrate, referee, rules, hunters, save
+│  ├─ story.py               # The case, characters' secrets and the acts (plain code, no AI)
+│  ├─ engine.py              # GameSession: plays a turn from dice to save
 │  ├─ runtime.py             # Shared event loop for agent calls
 │  ├─ router.py              # Finds each player's game for the UIs
 │  ├─ ui_shared.py           # Shared CSS/HTML helpers for both UIs
 │  └─ agents/
 │     ├─ narrator.py         # Tells the story
+│     ├─ character.py        # Plays the people you meet, and judges how you treat them
 │     ├─ referee.py          # Records items, injuries and location
 │     ├─ tracker.py          # Spots what the player gave away to the hunters
+│     ├─ scribe.py           # Keeps track of who is in the scene
 │     ├─ hunter.py           # Plans the pursuit from what the hunters know
+│     ├─ director.py         # Plans the next twist to keep the pace up
+│     ├─ archivist.py        # Sums up old events so long games fit in memory
 │     └─ web_research.py     # Looks up real-world facts (OpenAI only)
 ├─ assets/                   # sample runs, favicon, etc.
 ├─ docs/
@@ -110,7 +118,7 @@ Type actions in the chat:
 - Run outside
 
 The narrator replies cinematically; the side panel keeps track of your heat, ways out,
-location, inventory, injuries, evidence and log.
+clue board, the people you've met, location, inventory, injuries and log.
 
 ### 🔥 Surviving the hunt
 
@@ -121,6 +129,18 @@ location, inventory, injuries, evidence and log.
 - **Your phone can be tracked.** Heat won't drop far until you get rid of it.
 - At 100 heat you're **cornered**, and your next move decides whether you slip away or get caught.
 - Risky actions roll dice. Injuries and high heat make them harder, and a fourth injury ends the run.
+
+### 🕵️ Solving the mystery
+
+Each game deals a different billionaire and company, and hides three pieces of evidence around
+New York. Ask questions and search for answers: every lead you hear goes on the **clue board**.
+Then go there and find the proof yourself. Hearing about it isn't enough.
+
+### 🤝 People
+
+Everyone you talk to has a secret. Honesty, kindness and help earn **trust**; threats and lies lose
+it. Win someone over and they may give you a lead or a safe way out. But some people are paid to
+report you, and if you stay around without winning them over, they'll make the call.
 
 Ways to win:
 

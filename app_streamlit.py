@@ -68,8 +68,15 @@ def main():
     if action:
         with st.chat_message("user"):
             st.markdown(action)
-        with st.chat_message("assistant"), st.spinner("…"):
-            st.session_state["problem"] = ROUTER.handle(game_id, action)
+        with st.chat_message("assistant"):
+            turns = ROUTER.play(game_id, action)
+            with st.spinner("…"):
+                turn = next(turns)
+            st.markdown(turn.scene)
+            with st.spinner("The world reacts…"):
+                for turn in turns:
+                    pass
+        st.session_state["problem"] = turn.problem
         st.rerun()  # redraw with the new history and status
 
     if st.session_state.get("problem"):
