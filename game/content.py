@@ -33,6 +33,38 @@ Player: "I look out the window."
 AI: "You cautiously peek through the blinds. A black SUV idles outside. Two figures in suits approach your door, speaking into earpieces. They’re not here for a friendly visit."
 """
 
+# How the story can end: a title and line for the player, and a brief for the final scene.
+ENDINGS = {
+    "captured": (
+        "🩸 Captured",
+        "They finally have you. The billionaire will live a little longer.",
+        "The hunters take the player alive. End on the player realizing what comes next.",
+    ),
+    "collapsed": (
+        "🩸 Collapsed",
+        "Your body gave out before your nerve did. They found you where you fell.",
+        "The player's injuries are too much. They collapse, and the hunters find them alive.",
+    ),
+    "exposed": (
+        "📰 Exposed",
+        "The whole world knows. No one can touch you without being seen.",
+        "The player's evidence goes public. The billionaire's empire starts to fall in front of "
+        "the cameras, and the hunt is called off.",
+    ),
+    "vanished": (
+        "🌫️ Vanished",
+        "The trail went cold. You have a thousand years and nobody knows your name.",
+        "The player disappears into a new life. The hunters lose them for good. End on a quiet, "
+        "uneasy peace.",
+    ),
+    "deal": (
+        "🤝 The Deal",
+        "You're safe, on their terms and yours. For now.",
+        "The player uses what they know to strike a bargain with the billionaire. They are safe, "
+        "but it costs them something. End on that cost.",
+    ),
+}
+
 # The opening scene: what the player sees first. The narrator is told about it too, and
 # GameState.new_game() sets up the matching location and inventory.
 NARRATOR_INTRO = (

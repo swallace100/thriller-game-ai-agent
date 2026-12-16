@@ -7,7 +7,7 @@ good story but often forget to call bookkeeping tools while doing it.
 
 from __future__ import annotations
 
-from typing import List, Optional
+from typing import List, Literal, Optional
 
 from agents import Agent
 from pydantic import BaseModel
@@ -24,7 +24,14 @@ class TurnUpdate(BaseModel):
     items_lost: List[str] = []
     injuries_gained: List[str] = []
     injuries_healed: List[str] = []
-    new_location: Optional[str] = None
+    location: str = ""
+    seen_by_hunters: bool = False
+    made_noise: bool = False
+    left_trail: bool = False
+    covered_tracks: bool = False
+    trace: Optional[str] = None
+    evidence_found: Optional[str] = None
+    ending_attempt: Literal["none", "exposed", "vanished", "deal"] = "none"
 
 
 INSTRUCTIONS = """
@@ -40,8 +47,31 @@ if an action failed, it changed nothing. Report only changes to the player, neve
   Copy the name exactly as INVENTORY has it.
 - injuries_gained: new physical injuries the narration describes. Fear and tiredness are not injuries.
 - injuries_healed: INJURIES that were treated. Copy the name exactly as INJURIES has it.
-- new_location: where the player is at the END of the turn, as a short name such as "rooftop",
-  if that differs from LOCATION. Climbing, running, entering and leaving all count. Otherwise null.
+- location: where the player is at the END of the turn, as a short name such as "rooftop".
+  If they left LOCATION, even just out of a window or door, give the new place.
+  If they are still in LOCATION, copy it exactly.
+
+
+Then judge the turn from the HUNTERS' side. The hunters are the agents chasing the player.
+Answer true only if the narration shows it happened THIS turn. Most turns, most answers are false.
+
+- seen_by_hunters: a hunter saw the player, spoke to them, fought them or chased them.
+  False if hunters are merely nearby, outside the door, or seen by the player from hiding.
+- made_noise: the player did something loud enough to be heard streets away, such as a gunshot, a
+  crash, an alarm or a shout. False for footsteps, crawling, whispering, doors and quiet work.
+- left_trail: the player did something that can be traced, such as using a bank card, making a call,
+  logging in, giving a real name, or being clearly seen by a camera or a witness who will talk.
+- covered_tracks: the player deliberately hid their trail, such as destroying a phone, changing
+  their appearance, laying a false trail, or losing someone who was following them.
+  Merely hiding, waiting or walking quietly is false.
+- trace: if any of the first three is true, one short sentence saying what the hunters now know,
+  including where it happened. Otherwise null.
+- evidence_found: if the player obtained NEW proof of who is behind the hunt or what they have done,
+  such as a document, recording or confession, a short name that says what it proves, such as
+  "payment order signed by Hale". Suspicions, gear and broken objects are not proof. Otherwise null.
+- ending_attempt: "exposed" if the player got their evidence out to the press or the public;
+  "vanished" if the player left for good to start a new life; "deal" if the player and the
+  billionaire agreed terms. Planning or talking about it is "none". Almost always "none".
 
 Use empty lists when nothing changed.
 """.strip()
@@ -58,6 +88,7 @@ def make_referee() -> Agent:
 
 def referee_input(state: GameState, action: str, narration: str) -> str:
     return (
+        f"EVIDENCE SO FAR: {state.evidence}\n"
         f"INVENTORY: {[i.name for i in state.items]}\n"
         f"INJURIES: {state.injuries}\n"
         f"LOCATION: {state.location or 'unknown'}\n\n"
@@ -67,6 +98,7 @@ def referee_input(state: GameState, action: str, narration: str) -> str:
 
 
 def apply_update(state: GameState, update: TurnUpdate) -> None:
+    """Record what changed for the player. What it means for the hunt is up to rules.py."""
     # Gains first, so an item grabbed and thrown in the same turn ends up gone
     for name in update.items_gained:
         state.add_item(name)
@@ -78,7 +110,7 @@ def apply_update(state: GameState, update: TurnUpdate) -> None:
     known = {i.casefold() for i in state.injuries}
     state.injuries += [i for i in update.injuries_gained if i.strip() and i.casefold() not in known]
 
-    if update.new_location and update.new_location.strip():
-        state.location = update.new_location.strip()
+    if update.location.strip():
+        state.location = update.location.strip()
     if update.summary.strip():
         state.log(update.summary.strip())

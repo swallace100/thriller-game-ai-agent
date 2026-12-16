@@ -23,15 +23,24 @@ from game.ui_shared import (
     status_markdown,
 )
 
+PLACEHOLDER = "Type your action..."
+
 
 def _messages(state):
     return [{"role": "assistant", "content": NARRATOR_INTRO}, *state.history]
 
 
+def _box(state, text=""):
+    """The action box, closed once the story has ended."""
+    if state.ending:
+        return gr.update(value="", interactive=False, placeholder="The end. Start a new game?")
+    return gr.update(value=text, interactive=True, placeholder=PLACEHOLDER)
+
+
 def open_game(game_id):
     """Resume the game this browser was playing, or start one."""
     game_id, state = ROUTER.open(game_id)
-    return game_id, _messages(state), status_markdown(state)
+    return game_id, _box(state), _messages(state), status_markdown(state)
 
 
 def new_game():
@@ -48,9 +57,9 @@ def play(message, game_id):
     if problem:
         # The turn didn't happen: give the player their text back
         failed = [*shown, {"role": "assistant", "content": problem}]
-        yield game_id, message, failed, gr.skip()
+        yield game_id, _box(state, message), failed, gr.skip()
     else:
-        yield game_id, "", _messages(state), status_markdown(state)
+        yield game_id, _box(state), _messages(state), status_markdown(state)
 
 
 def build_app():
@@ -68,9 +77,7 @@ def build_app():
         with gr.Row():
             with gr.Column(scale=3):
                 chatbot = gr.Chatbot(show_label=False, height=520)
-                box = gr.Textbox(
-                    placeholder="Type your action...", show_label=False, autofocus=True
-                )
+                box = gr.Textbox(placeholder=PLACEHOLDER, show_label=False, autofocus=True)
                 with gr.Row():
                     examples = [gr.Button(text, size="sm") for text in EXAMPLE_COMMANDS]
             with gr.Column(scale=1, min_width=220):
@@ -81,8 +88,8 @@ def build_app():
         box.submit(play, [box, game_id], outputs, concurrency_limit=5)
         for button in examples:
             button.click(play, [button, game_id], outputs, concurrency_limit=5)
-        restart.click(new_game, None, [game_id, chatbot, status])
-        blocks.load(open_game, game_id, [game_id, chatbot, status])
+        restart.click(new_game, None, outputs)
+        blocks.load(open_game, game_id, outputs)
 
         gr.HTML(footer_html(APP_NAME))
 

@@ -16,8 +16,8 @@ load_dotenv(API_KEY_PATH)
 
 # App configuration
 APP_NAME = "Eternal Hunt: AI Agent Powered Game"
-APP_DESC = "You possess a rare gene for extreme longevity. Someone powerful wants it. Run, hide, survive. Powered by OpenAI Agents."
-APP_VERSION = "0.2.0"
+APP_DESC = "You possess a rare gene for extreme longevity. Someone powerful wants it. Run, hide, and find a way out before they corner you. Powered by OpenAI Agents."
+APP_VERSION = "0.3.0"
 APP_URL = os.getenv("APP_URL", "http://127.0.0.1:7860")
 
 # Example commands

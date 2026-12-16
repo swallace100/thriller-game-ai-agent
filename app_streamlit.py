@@ -62,7 +62,9 @@ def main():
         with st.chat_message(message["role"]):
             st.markdown(message["content"])
 
-    action = st.chat_input("Type your action...") or st.session_state.pop("pending", None)
+    placeholder = "The end. Start a new game?" if state.ending else "Type your action..."
+    typed = st.chat_input(placeholder, disabled=bool(state.ending))
+    action = typed or st.session_state.pop("pending", None)
     if action:
         with st.chat_message("user"):
             st.markdown(action)

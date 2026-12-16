@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import gradio as gr
 
+from game import rules
+from game.content import ENDINGS
 from game.state import GameState
 
 # --- Shared copy/text ---------------------------------------------------------
@@ -174,19 +176,51 @@ STREAMLIT_CSS = """
 # --- Utilities ----------------------------------------------------------------
 
 
+def _heat_markdown(state: GameState) -> str:
+    filled = round(state.heat / 10)
+    bar = "🟥" * filled + "⬜" * (10 - filled)
+    lines = [f"**Heat** {state.heat}/{rules.MAX_HEAT}", bar, rules.heat_label(state.heat)]
+    if state.cornered:
+        lines.append("🚨 **Cornered!** Your next move decides everything.")
+    if rules.has_tracked_phone(state):
+        lines.append("📱 Your phone can be tracked.")
+    return "\n\n".join(lines)
+
+
+def _ways_out(state: GameState) -> list[str]:
+    names = {
+        "exposed": "Expose them: take the evidence public",
+        "vanished": "Vanish: leave for a new life",
+        "deal": "Make a deal with the billionaire",
+    }
+    return [
+        f"🔒 {names[ending]} ({missing})" if missing else f"✅ {names[ending]}"
+        for ending, missing in rules.locked_endings(state).items()
+    ]
+
+
 def status_markdown(state: GameState) -> str:
-    """Side panel: where the player is, what they carry, and what has happened lately."""
+    """Side panel: the hunt, the player, the ways to win, and what has happened lately."""
 
     def bullets(lines: list[str], empty: str) -> str:
         return "\n".join(f"- {line}" for line in lines) or f"*{empty}*"
 
     items = [f"{i.name}: {i.description}" if i.description else i.name for i in state.items]
     recent = [e.entry for e in reversed(state.game_log[-6:])]
+    injuries = f"**Injuries** {len(state.injuries)}/{rules.MAX_INJURIES}"
+    if state.ending:
+        title, line, _ = ENDINGS[state.ending]
+        head = [f"### {title}", line, f"*You lasted {state.turn} turns.*"]
+    else:
+        head = [_heat_markdown(state), f"**Ways out**\n\n{bullets(_ways_out(state), '')}"]
     return "\n\n".join(
         [
+            *head,
             f"**Location**\n\n{state.location or '*Unknown*'}",
             f"**Inventory**\n\n{bullets(items, 'Empty')}",
-            f"**Injuries**\n\n{bullets(state.injuries, 'None')}",
+            f"{injuries}\n\n{bullets(state.injuries, 'None')}",
+            f"**Evidence** {len(state.evidence)}/{rules.EVIDENCE_NEEDED}\n\n"
+            f"{bullets(state.evidence, 'None yet')}",
             f"**Log**\n\n{bullets(recent, 'Nothing yet')}",
         ]
     )

@@ -11,7 +11,7 @@ import threading
 import uuid
 from typing import Dict, Optional, Tuple
 
-from game.engine import GameSession
+from game.engine import GameOver, GameSession
 from game.llm import config_problem, explain_error
 from game.state import GameState
 from game.ui_shared import TIP_TEXT
@@ -72,6 +72,8 @@ class Router:
         try:
             session.take_turn(text)
             return None
+        except GameOver as e:
+            return str(e)
         except Exception as e:
             logger.exception("Turn failed")
             return f"⚠️ {explain_error(e)}"
