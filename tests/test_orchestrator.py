@@ -1,6 +1,5 @@
 import json
 import os
-import pytest
 
 
 class TestEngine:
@@ -40,26 +39,3 @@ class TestState:
         assert "game_log" in data
         assert "items" in data
         assert "research_log" in data
-
-
-@pytest.mark.asyncio
-class TestTools:
-    """Game tools functionality tests"""
-
-    async def test_game_tools(self, clean_state):
-        state, tools = clean_state
-
-        # Test game log
-        msg = await tools.update_game_log("Test entry", category="event")
-        assert "Game log updated" in msg
-        assert len(state.default_state.game_log) == 1
-
-        # Test inventory add
-        msg = await tools.add_player_item("test_item")
-        assert "added to your inventory" in msg
-        assert len(state.default_state.items) == 1
-
-        # (Optional) duplicate add guard
-        dup = await tools.add_player_item("test_item")
-        assert "already in your inventory" in dup
-        assert len(state.default_state.items) == 1

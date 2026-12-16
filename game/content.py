@@ -33,19 +33,10 @@ Player: "I look out the window."
 AI: "You cautiously peek through the blinds. A black SUV idles outside. Two figures in suits approach your door, speaking into earpieces. They’re not here for a friendly visit."
 """
 
-APP_INSTRUCTIONS_HEADER = (
-    """You are the narrator and game master for a text-based thriller set in the near future."""
-)
-APP_INSTRUCTIONS_POST = """
-After narrating each player action:
-- Use `update_game_log` to record key events succinctly.
-- If the player gains an item, call `add_player_item` (with a short description).
-- If the player loses an item, call `remove_player_item`.
-Do not reveal tool usage to the player.
-"""
-
-# A one-liner the player sees as soon as the app opens
+# The opening scene: what the player sees first. The narrator is told about it too, and
+# GameState.new_game() sets up the matching location and inventory.
 NARRATOR_INTRO = (
-    "The elevator dings. Emergency lights stutter to life. Somewhere below, a door "
-    "slams. Your phone vibrates once. An unknown number. You have ten seconds to decide."
+    "3:12 a.m. Queens. You wake to a car door closing softly, the way people close doors "
+    "when they don't want to be heard. Somewhere below your apartment, a stair creaks. The "
+    "phone in your hand vibrates once. An unknown number. You have ten seconds to decide."
 )

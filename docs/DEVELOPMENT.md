@@ -12,7 +12,7 @@ This doc covers local setup, commands, and common fixes for running the **Eterna
 - **Make** (optional on Windows; we use it to call the venv tools)
   - If `make` isn’t available on Windows, you can run the commands shown in the “What `make` does” notes.
 
-> **OpenAI key:** put `OPENAI_API_KEY` in a `.env` file in `resources/openaiApiKey.env`.
+> **Model:** copy `.env.example` to `.env` and set either an OpenAI key or a local model.
 
 ---
 
@@ -71,13 +71,36 @@ Most app/UI constants live in game/config.py.
 
 ### Environment variables
 
-- OPENAI_API_KEY – required for live agent runs.
+Copy `.env.example` to `.env`. `resources/openaiApiKey.env` is still read too.
 
-Create a local .env file in `./resources` using the .env_example file:
+| Variable               | Meaning                                                                          |
+| :--------------------- | :------------------------------------------------------------------------------- |
+| `OPENAI_API_KEY`       | Required when the provider is `openai`.                                          |
+| `LLM_PROVIDER`         | `openai` (default), `ollama`, `lmstudio` or `custom`.                            |
+| `LLM_MODEL`            | Required for local models. For OpenAI, unset means the Agents SDK's default.     |
+| `LLM_BASE_URL`         | Required for `custom`; overrides the default address of the others.              |
+| `LLM_API_KEY`          | Only if a non-OpenAI server needs one.                                           |
+| `LLM_REFEREE_MODEL`    | A different model for the referee. Defaults to `LLM_MODEL`.                      |
+| `LLM_REASONING_EFFORT` | Defaults to `none` for Ollama, because hidden thinking makes turns much slower.  |
+| `THRILLER_SAVE_DIR`    | Where players' games are saved. Defaults to `saves/`.                            |
+| `THRILLER_SAVE_PATH`   | Save file for `engine.respond_narrator`, the script and notebook entry point.    |
+| `PORT`                 | Gradio port. Defaults to 7860.                                                   |
 
-```env
-OPENAI_API_KEY=sk-your-key
-```
+### Local model tips
+
+- The model must support structured output (JSON schema), which the referee relies on.
+- Each turn sends only the last few turns plus the log (`HISTORY_TURNS` and `LOG_ENTRIES` in
+  `game/config.py`). If a model forgets recent events, raise the server's context window
+  (for Ollama, `OLLAMA_CONTEXT_LENGTH=8192`).
+
+## How a turn works
+
+1. The narrator gets the story, the player's state, the log and recent turns, and writes the scene.
+2. The referee reads the action and the scene and returns a `TurnUpdate`.
+3. Code applies the update to the player's `GameState` and saves it.
+
+If the narrator fails, nothing changes and the player can retry. If only the referee fails, the
+story continues and the inventory stays as it was.
 
 ## Project layout (high level)
 
@@ -86,16 +109,19 @@ OPENAI_API_KEY=sk-your-key
 ├─ app_gradio.py             # Gradio web app (with manifest/robots/sitemap routes)
 ├─ app_streamlit.py          # Streamlit web app
 ├─ game/
-│  ├─ __init__.py
-│  ├─ config.py              # Names, URLs, example commands, model
+│  ├─ config.py              # Names, URLs, example commands, env loading
+│  ├─ llm.py                 # Model provider settings (OpenAI, Ollama, LM Studio, custom)
 │  ├─ content.py             # Story text + NARRATOR_INTRO
 │  ├─ state.py               # GameState + save/load helpers
-│  ├─ tools.py               # function_tool tools (log/inventory/research)
-│  ├─ engine.py              # Agent wiring + respond_narrator + output scrubber
-│  ├─ narrator.py            # make_narrator(state)
-│  ├─ web_research.py        # make_web_research_agent(state)
+│  ├─ tools.py               # Research tool for the narrator
+│  ├─ engine.py              # GameSession: one turn = narrate, referee, save
+│  ├─ runtime.py             # Shared event loop for agent calls
+│  ├─ router.py              # Finds each player's game for the UIs
 │  ├─ ui_shared.py           # Shared CSS/HTML helpers for both UIs
-│  └─ router.py              # Thin wrapper used by UIs
+│  └─ agents/
+│     ├─ narrator.py         # Tells the story
+│     ├─ referee.py          # Records items, injuries and location
+│     └─ web_research.py     # Looks up real-world facts (OpenAI only)
 ├─ assets/                   # sample runs, favicon, etc.
 ├─ docs/
 │  └─ DEVELOPMENT.md         # Dev setup, commands, troubleshooting
@@ -171,13 +197,9 @@ Add more hooks in .pre-commit-config.yaml as you like (black, ruff, mypy, etc.).
 
 Run from the repo root (so Python sees the package), e.g. python app_gradio.py.
 
-### Streamlit/Gradio shows ‘dependency missing’ warning
+### “Couldn't reach the model server”
 
-The Router checks game.engine.respond_narrator. Ensure openai-agents is installed:
-
-```bash
-pip install openai-agents
-```
+Start it (`ollama serve`, or the server tab in LM Studio) and check `LLM_BASE_URL`.
 
 ### White/washed-out text in dark mode
 
@@ -211,7 +233,7 @@ make reset-state
 ## Security/Keys
 
 - Never commit .env or keys.
-- The game reads OPENAI_API_KEY from resources/openaiApiKey.env.
+- The game reads OPENAI_API_KEY from .env or resources/openaiApiKey.env.
 - Pre-commit has a “detect-private-key” hook enabled by default.
 
 ## Release checklist
@@ -220,6 +242,6 @@ make reset-state
 - `make test`
 - Verify both UIs:
   - Intro message seeds correctly
-  - Saves occur to THRILLER_SAVE_PATH
+  - Saves occur in THRILLER_SAVE_DIR, and a refresh resumes the game
   - No tool-call chatter in output (engine scrubber active)
   - Update APP_VERSION in game/config.py if needed
