@@ -6,7 +6,7 @@ exclude = "\\.venv|/dist/|/build/|/assets/"
 [tool.ruff]
 line-length = 100
 target-version = "py311"
-exclude = [".venv", "dist", "build", "assets"]
+exclude = [".venv", "dist", "build", "assets", "notebooks"]  # notebooks: the original prototype
 lint.select = ["E", "F", "I", "W"]
 lint.ignore = [
   "E203",  # black compatibility (whitespace before ':')

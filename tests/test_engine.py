@@ -1,5 +1,6 @@
 import os
 import time
+
 from game.state import GameState
 
 # --- helpers ---
@@ -29,9 +30,7 @@ def load_save_data(path: str):
 # --- tests ---
 
 
-def test_respond_narrator_creates_save_file(
-    fresh_thriller_modules, save_path, monkeypatch
-):
+def test_respond_narrator_creates_save_file(fresh_thriller_modules, save_path, monkeypatch):
     """
     Verify that calling respond_narrator creates a save file on disk.
     """

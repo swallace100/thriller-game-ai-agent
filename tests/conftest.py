@@ -1,6 +1,6 @@
-import sys
-import types
 import importlib
+import sys
+
 import pytest
 
 
@@ -93,7 +93,7 @@ def sample_state_instance():
     """
     Returns a populated *GameState instance* (does not touch module default_state).
     """
-    from game.state import GameState, GameLogEntry, InventoryItem, ResearchLogEntry
+    from game.state import GameLogEntry, GameState, InventoryItem, ResearchLogEntry
 
     st = GameState()
     st.game_log.append(GameLogEntry(category="event", entry="Arrived at the scene"))

@@ -1,20 +1,18 @@
 import json
-import pytest
+import time
 from pathlib import Path
+
+import pytest
+
 from game.state import (
     GameLogEntry,
+    GameState,
     InventoryItem,
     ResearchLogEntry,
-    GameState,
-    GameState,
     default_state,
-    save_state,
     load_state,
+    save_state,
 )
-import time
-import json
-import pytest
-from pathlib import Path
 
 
 @pytest.fixture
@@ -34,12 +32,8 @@ def sample_game_state(fresh_thriller_modules):
     state.default_state.items.clear()
 
     # Add sample data
-    state.default_state.game_log.append(
-        GameLogEntry(category="event", entry="Door kicked open")
-    )
-    state.default_state.items.append(
-        InventoryItem(name="keycard", description="Blue access card")
-    )
+    state.default_state.game_log.append(GameLogEntry(category="event", entry="Door kicked open"))
+    state.default_state.items.append(InventoryItem(name="keycard", description="Blue access card"))
     state.default_state.research_log.append(
         ResearchLogEntry(category="technical", entry="DNA analysis complete")
     )
@@ -122,9 +116,7 @@ def test_to_from_dict_roundtrip(sample_game_state):
 def test_timestamps_present_and_reasonable(sample_game_state, game_save_path):
     state_mod = sample_game_state
     # add fresh entries to observe ts
-    state_mod.default_state.game_log.append(
-        state_mod.GameLogEntry(category="event", entry="test")
-    )
+    state_mod.default_state.game_log.append(state_mod.GameLogEntry(category="event", entry="test"))
     state_mod.default_state.research_log.append(
         state_mod.ResearchLogEntry(category="info", entry="test")
     )

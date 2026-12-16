@@ -18,6 +18,8 @@ This doc covers local setup, commands, and common fixes for running the **Eterna
 
 ## Quickstart
 
+To just play, follow the README. This is the setup for working on the code.
+
 ```bash
 # one-time
 make install         # create venv and install deps
@@ -28,9 +30,6 @@ make pc-run
 
 # run tests
 make test
-Running the apps
-bash
-Copy code
 
 # Gradio UI
 make run
@@ -183,7 +182,6 @@ Create & use the venv
 - Windows (PowerShell):
 
 ```powershell
-Copy code
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -U pip
@@ -194,7 +192,6 @@ pip install -r requirements-dev.txt
 - macOS/Linux:
 
 ```bash
-Copy code
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -U pip
@@ -215,7 +212,6 @@ streamlit run app_streamlit.py
 ## Testing
 
 ```bash
-Copy code
 make test # quick
 make testv # verbose
 make cov # with coverage
@@ -227,10 +223,9 @@ Fixtures also supply a fake agents module so the suite doesn’t need network/mo
 ## Code quality
 
 ```bash
-   Copy code
-   make lint # ruff
-   make fmt # ruff --fix
-   make pc-run # pre-commit hooks on entire repo
+make lint # ruff
+make fmt # ruff --fix and black
+make pc-run # pre-commit hooks on entire repo
 ```
 
 Add more hooks in .pre-commit-config.yaml as you like (black, ruff, mypy, etc.).
@@ -250,7 +245,8 @@ Start it (`ollama serve`, or the server tab in LM Studio) and check `LLM_BASE_UR
 We ship a dark-mode CSS override in game/ui_shared.py (GRADIO_CSS & STREAMLIT_CSS).
 Hard refresh after changes: Ctrl/Cmd + Shift + R.
 
-Binary wheels fail to import (numpy, Pillow, orjson, \_brotli)
+### Binary wheels fail to import (numpy, Pillow, orjson, \_brotli)
+
 Upgrade pip, then reinstall those packages without cache:
 
 ```bash
@@ -260,13 +256,11 @@ pip install --no-cache-dir --only-binary=:all: numpy pillow orjson brotli
 
 ### Pydantic / pydantic-core mismatch
 
-Install a known-good version:
+Reinstall pydantic and let it pick the matching core:
 
 ```bash
-pip install --no-cache-dir "pydantic==2.11.9"
+pip install --no-cache-dir --force-reinstall pydantic
 ```
-
-Best practice is to install pydantic and let it choose the best pydantic-core version to pair with.
 
 ### Reset state / clean run
 
