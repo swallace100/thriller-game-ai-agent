@@ -25,7 +25,7 @@ def fake_agents_module():
     - function_tool: identity decorator for async functions
     - Agent: simple container
     - Runner.run: returns a stub result object with a final_output attribute
-    - WebSearchTool: placeholder
+    - the rest: placeholders that remember their keyword arguments
     """
     import types as _types
 
@@ -36,11 +36,11 @@ def fake_agents_module():
         return fn
 
     class Agent:
-        def __init__(self, name, instructions, model, tools):
+        def __init__(self, name, instructions, tools=None, **options):
             self.name = name
             self.instructions = instructions
-            self.model = model
-            self.tools = tools
+            self.tools = tools or []
+            self.options = options
 
     class _Result:
         def __init__(self, final_output):
@@ -48,37 +48,22 @@ def fake_agents_module():
 
     class Runner:
         @staticmethod
-        async def run(agent, message):
-            """
-            Simulate a minimal agent step:
-            - if a tool named 'update_game_log' exists, call it to record the turn
-            - then return a simple final_output
-            """
-            tool_fn = None
-            for t in getattr(agent, "tools", []):
-                name = getattr(t, "__name__", "")
-                if name == "update_game_log":
-                    tool_fn = t
-                    break
+        async def run(agent, message, run_config=None):
+            """Echo the newest message, as plain text (so the referee returns no update)."""
+            last = message if isinstance(message, str) else message[-1]["content"]
+            return _Result(f"[{agent.name}] {last}")
 
-            if tool_fn is None and getattr(agent, "tools", None):
-                tool_fn = agent.tools[0]
-
-            if tool_fn is not None:
-                try:
-                    await tool_fn(f"Player action: {message}", category="event")
-                except TypeError:
-                    pass
-
-            return _Result(f"[{agent.name}] {message}")
-
-    class WebSearchTool:
-        pass
+    class _Options:
+        def __init__(self, *args, **options):
+            self.__dict__.update(options)
 
     mod.function_tool = function_tool
     mod.Agent = Agent
     mod.Runner = Runner
-    mod.WebSearchTool = WebSearchTool
+    mod.WebSearchTool = type("WebSearchTool", (_Options,), {})
+    mod.ModelSettings = type("ModelSettings", (_Options,), {})
+    mod.RunConfig = type("RunConfig", (_Options,), {})
+    mod.OpenAIChatCompletionsModel = type("OpenAIChatCompletionsModel", (_Options,), {})
 
     sys.modules["agents"] = mod
     try:
@@ -112,12 +97,8 @@ def sample_state_instance():
 
     st = GameState()
     st.game_log.append(GameLogEntry(category="event", entry="Arrived at the scene"))
-    st.items.append(
-        InventoryItem(name="keycard", description="A worn corporate keycard")
-    )
-    st.research_log.append(
-        ResearchLogEntry(category="info", entry="The logo matches Orpheus Labs")
-    )
+    st.items.append(InventoryItem(name="keycard", description="A worn corporate keycard"))
+    st.research_log.append(ResearchLogEntry(category="info", entry="The logo matches Orpheus Labs"))
     return st
 
 

@@ -1,91 +1,96 @@
 """
-Agent wiring + response entrypoint, with autosave after each turn.
+Runs one player's game: narrate the turn, let the referee record it, then save.
 """
 
 from __future__ import annotations
 
-import asyncio
+import logging
 import re
-from typing import Any, Dict, Optional
+import threading
+from typing import Optional
 
-from agents import Agent, Runner
+from agents import Runner
 
 from game.agents.narrator import make_narrator
+from game.agents.referee import TurnUpdate, apply_update, make_referee, referee_input
 from game.agents.web_research import make_web_research_agent
-from game.state import GameState, default_state, load_state, save_state
+from game.config import HISTORY_TURNS
+from game.llm import run_config
+from game.runtime import run_sync
+from game.state import GameState, default_state
 
-
-def autoload_state(path: Optional[str] = None) -> bool:
-    try:
-        load_state(path) if path else load_state()
-        return True
-    except FileNotFoundError:
-        return False
-
-
-# Build the shared web research agent once per process
-_WEB: Agent = make_web_research_agent(default_state)
-# Build narrator (will be rebuilt per-turn with latest state)
-_NARRATOR: Agent = make_narrator(default_state, web_agent=_WEB)
+logger = logging.getLogger(__name__)
 
 _TOOL_LEAK_PATTERNS = (
+    # Reasoning that some local servers leave in the reply
+    r"(?is)<think>.*?</think>",
     # Common function-call “narration”
     r"(?mi)^\s*Functions?\.[\w\.]+\s*-.*$",  # Functions.update_game_log - ...
     r"(?mi)^\s*(?:Tool|Function)\s*(?:Call|Result):.*$",  # Tool Call: ..., Function Result: ...
     # JSON-y function call blobs that sometimes get printed
     r"(?mi)^\s*\{\s*\"(?:tool|function)\".*?\}\s*$",
     r"(?mi)^\s*args\s*:\s*\{.*?\}\s*$",
+    # stray bracketed asides like “[Assistant has added …]”
+    r"(?mi)^\s*\[.*?(?:added|saved|update).*?\]\s*$",
 )
 
 
-def _run_sync(coro):
-    try:
-        return asyncio.run(coro)
-    except RuntimeError:
-        loop = asyncio.new_event_loop()
-        try:
-            asyncio.set_event_loop(loop)
-            return loop.run_until_complete(coro)
-        finally:
-            loop.close()
-
-
 def _scrub_tool_meta(text: str) -> str:
-    if not text:
-        return text
     for pat in _TOOL_LEAK_PATTERNS:
         text = re.sub(pat, "", text)
-    # remove stray bracketed asides like “[Assistant has added …]”
-    text = re.sub(r"(?mi)^\s*\[.*?(?:added|saved|update).*?\]\s*$", "", text)
     # collapse extra blank lines
-    text = re.sub(r"\n{3,}", "\n\n", text).strip()
-    return text
+    return re.sub(r"\n{3,}", "\n\n", text).strip()
+
+
+class GameSession:
+    """One player's game. Turns in the same session run one at a time."""
+
+    def __init__(self, state: GameState, save_path: Optional[str] = None) -> None:
+        self.state = state
+        self.save_path = save_path  # None: use THRILLER_SAVE_PATH
+        self._lock = threading.Lock()
+
+    def take_turn(self, action: str) -> str:
+        with self._lock:
+            reply = run_sync(self._play(action))
+            try:
+                self.state.save(self.save_path)
+            except OSError:
+                logger.exception("Autosave failed")
+            return reply
+
+    async def _play(self, action: str) -> str:
+        state = self.state
+        turn = {"role": "user", "content": action}
+        narrator = make_narrator(state, web_agent=make_web_research_agent())
+        recent = state.history[-2 * HISTORY_TURNS :]
+        result = await Runner.run(narrator, [*recent, turn], run_config=run_config())
+        reply = _scrub_tool_meta(str(result.final_output or ""))
+        if not reply:
+            raise RuntimeError("The narrator returned an empty reply. Try again.")
+
+        # Nothing is recorded until the narration succeeds, so a failed turn can be retried
+        apply_update(state, await self._referee(action, reply))
+        state.history += [turn, {"role": "assistant", "content": reply}]
+        return reply
+
+    async def _referee(self, action: str, reply: str) -> TurnUpdate:
+        try:
+            result = await Runner.run(
+                make_referee(), referee_input(self.state, action, reply), run_config=run_config()
+            )
+            if isinstance(result.final_output, TurnUpdate):
+                return result.final_output
+            logger.warning("Referee returned no structured update")
+        except Exception:
+            # The player already has a good story beat; don't lose it over bookkeeping
+            logger.warning("Referee failed; inventory not updated this turn", exc_info=True)
+        return TurnUpdate(summary=f"You tried: {action}")
+
+
+_DEFAULT_SESSION = GameSession(default_state)
 
 
 def respond_narrator(message: str) -> str:
-    """
-    - Rebuild narrator with latest state and injected web-agent tool
-    - Run one step
-    - Autosave state
-    """
-    global _NARRATOR
-    _NARRATOR = make_narrator(default_state, web_agent=_WEB)
-
-    result = _run_sync(Runner.run(_NARRATOR, message))
-
-    try:
-        save_state()
-    except Exception as e:
-        print(f"[autosave warning] {e}")
-
-    raw = getattr(result, "final_output", str(result))
-    return _scrub_tool_meta(raw)
-
-
-def get_state_snapshot() -> Dict[str, Any]:
-    state: GameState = default_state
-    return {
-        "game_log": [e.__dict__ for e in state.game_log],
-        "items": [i.__dict__ for i in state.items],
-        "research_log": [e.__dict__ for e in state.research_log],
-    }
+    """Single-player entry point for scripts and notebooks."""
+    return _DEFAULT_SESSION.take_turn(message)

@@ -6,15 +6,15 @@ Centralizes:
 - Header HTML (title + version)
 - Description "card" HTML with shared tip
 - Footer HTML
-- API key presence check
+- Player status panel
 - Gradio theme (lazy import to avoid hard dep in Streamlit-only environments)
 """
 
 from __future__ import annotations
 
-import os
-
 import gradio as gr
+
+from game.state import GameState
 
 # --- Shared copy/text ---------------------------------------------------------
 
@@ -174,9 +174,22 @@ STREAMLIT_CSS = """
 # --- Utilities ----------------------------------------------------------------
 
 
-def has_api_key(var_name: str = "OPENAI_API_KEY") -> bool:
-    """Return True if an API key-like env var is set and non-empty."""
-    return bool(os.getenv(var_name))
+def status_markdown(state: GameState) -> str:
+    """Side panel: where the player is, what they carry, and what has happened lately."""
+
+    def bullets(lines: list[str], empty: str) -> str:
+        return "\n".join(f"- {line}" for line in lines) or f"*{empty}*"
+
+    items = [f"{i.name}: {i.description}" if i.description else i.name for i in state.items]
+    recent = [e.entry for e in reversed(state.game_log[-6:])]
+    return "\n\n".join(
+        [
+            f"**Location**\n\n{state.location or '*Unknown*'}",
+            f"**Inventory**\n\n{bullets(items, 'Empty')}",
+            f"**Injuries**\n\n{bullets(state.injuries, 'None')}",
+            f"**Log**\n\n{bullets(recent, 'Nothing yet')}",
+        ]
+    )
 
 
 PRIMARY = "indigo"  # your accent

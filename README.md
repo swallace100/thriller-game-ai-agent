@@ -18,8 +18,9 @@
 ## 🚀 Features
 
 - Conversational, AI-driven narrative
-- Inventory + structured game log + research log
-- Autosave after each turn (THRILLER_SAVE_PATH)
+- Plays on OpenAI or on a local model (Ollama, LM Studio, any OpenAI-compatible server)
+- A referee agent tracks your inventory, injuries, location and log, shown beside the story
+- Every player gets their own game, autosaved each turn and resumed on refresh
 - Two UIs: Gradio (1-file, FastAPI routes) & Streamlit
 - Shared UI polish (dark/light, intro seed, examples)
 - Clean, testable, modular code
@@ -31,16 +32,19 @@
 ├─ app_gradio.py             # Gradio web app (with manifest/robots/sitemap routes)
 ├─ app_streamlit.py          # Streamlit web app
 ├─ game/
-│  ├─ __init__.py
-│  ├─ config.py              # Names, URLs, example commands, model
+│  ├─ config.py              # Names, URLs, example commands, env loading
+│  ├─ llm.py                 # Model provider settings (OpenAI, Ollama, LM Studio, custom)
 │  ├─ content.py             # Story text + NARRATOR_INTRO
 │  ├─ state.py               # GameState + save/load helpers
-│  ├─ tools.py               # function_tool tools (log/inventory/research)
-│  ├─ engine.py              # Agent wiring + respond_narrator + output scrubber
-│  ├─ narrator.py            # make_narrator(state)
-│  ├─ web_research.py        # make_web_research_agent(state)
+│  ├─ tools.py               # Research tool for the narrator
+│  ├─ engine.py              # GameSession: one turn = narrate, referee, save
+│  ├─ runtime.py             # Shared event loop for agent calls
+│  ├─ router.py              # Finds each player's game for the UIs
 │  ├─ ui_shared.py           # Shared CSS/HTML helpers for both UIs
-│  └─ router.py              # Thin wrapper used by UIs
+│  └─ agents/
+│     ├─ narrator.py         # Tells the story
+│     ├─ referee.py          # Records items, injuries and location
+│     └─ web_research.py     # Looks up real-world facts (OpenAI only)
 ├─ assets/                   # sample runs, favicon, etc.
 ├─ docs/
 │  └─ DEVELOPMENT.md         # Dev setup, commands, troubleshooting
@@ -71,11 +75,23 @@ make streamlit       # Streamlit (http://localhost:8501)
 
 ### Environment
 
-Create a .env in resources/openaiApiKey.env:
+Copy `.env.example` to `.env` and fill in one of the options.
+
+**OpenAI**
 
 ```txt
 OPENAI_API_KEY=sk-...
 ```
+
+**Local model with Ollama** (no API key, nothing leaves your machine)
+
+```txt
+LLM_PROVIDER=ollama
+LLM_MODEL=qwen3.5:9b
+```
+
+LM Studio and other OpenAI-compatible servers work the same way; see `.env.example`.
+Web research needs OpenAI, so local games run without it.
 
 ### 🎮 How to Play
 
@@ -87,7 +103,7 @@ Type actions in the chat:
 - Check phone
 - Run outside
 
-The narrator replies cinematically; logs and inventory update silently in the background.
+The narrator replies cinematically; the side panel keeps track of your inventory, injuries, location and log.
 
 ## 🧠 Tech Stack
 
@@ -101,7 +117,7 @@ The narrator replies cinematically; logs and inventory update silently in the ba
 ### Web Frameworks
 
 - FastAPI + Uvicorn — lightweight API backend (Gradio mode)
-- Gradio 5.43+ — rapid UI prototyping, single-file web interface
+- Gradio 6+ — rapid UI prototyping, single-file web interface
 - Streamlit 1.50+ — alternate UI for interactive storytelling
 
 ### Environment & Utilities
