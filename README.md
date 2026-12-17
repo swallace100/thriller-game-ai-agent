@@ -117,6 +117,38 @@ Heat, dice, evidence and endings are decided by ordinary code.
 There is also a Streamlit version: run `.venv\Scripts\streamlit run app_streamlit.py` on Windows,
 or `.venv/bin/streamlit run app_streamlit.py` on macOS or Linux.
 
+## Is AI a good storyteller?
+
+Building this game was partly a way to find out. These notes come from playing it on a small local
+model (`qwen3.5:9b`); a larger one may do better.
+
+**What works**
+
+- You can type anything, and the story goes along with it.
+- Characters come alive from very little. Told only that a priest was a paid informant, the AI had
+  him slip away "for prayer" shortly before an engine started idling outside.
+- No two games are the same, and nobody had to write every branch.
+
+**What doesn't**
+
+- It can't keep a secret. Once it knew the villain's name, it had the player blurt it out.
+- It sets things up and forgets to pay them off, like a "vital" file that never mattered again.
+- It's a poor referee. It once decided that paying in cash left a digital trail.
+- Every turn takes several model calls, so it is slower than an ordinary text game, and costs money
+  on a paid service.
+
+**The trade-off**
+
+Each problem can be fixed with a rule, but every rule takes away some of the surprise that makes AI
+worth using. With too few, the mystery has no answer and your choices don't matter. With too many,
+you have an ordinary adventure game with fancier descriptions.
+
+This game draws the line here: code decides what is true and what it costs you, and the AI decides
+how it happens. The villain, the hiding places, people's secrets and the endings are fixed or drawn
+at random by code. Who you meet, what they say and how a scene plays out are left to the AI. That
+makes the game fair and possible to solve, but some of the wilder turns a story could have taken are
+lost.
+
 ## Working on the code
 
 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) covers setup, tests, settings and how a turn works. The
