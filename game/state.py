@@ -53,6 +53,8 @@ _PLAIN_FIELDS = (
     "cornered",
     "evidence",
     "last_evidence_turn",
+    "false_find",
+    "lead_here",
     "ending",
     "leads",
     "last_known_location",
@@ -88,6 +90,10 @@ class GameState:
     cornered: bool = False
     evidence: List[str] = field(default_factory=list)
     last_evidence_turn: int = 0
+    # The part of town of the lead the player followed to get here. The location can't say: inside
+    # the clinic it may just be "back office".
+    lead_here: str = ""
+    false_find: str = ""  # something the player may take for proof, until the story says otherwise
     ending: str = ""
     # What the hunters know and intend. Never includes anything they couldn't have learned.
     leads: List[str] = field(default_factory=lambda: list(OPENING_LEADS))

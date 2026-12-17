@@ -9,7 +9,7 @@ from ..config import LOG_ENTRIES
 from ..content import ENDINGS, GAME_STORY, NARRATOR_INTRO
 from ..llm import agent_options, get_settings
 from ..state import GameState
-from ..story import Character, act, next_clue
+from ..story import Character, act, best_lead, earns_lead, open_lead, proof_nearby
 from ..tools import make_query_web_research_tool
 
 RESEARCH_HINT = """
@@ -60,29 +60,51 @@ def _hunter_directions(state: GameState, outcome: rules.Outcome) -> list[str]:
     return lines
 
 
-def _case_directions(state: GameState, outcome: rules.Outcome) -> list[str]:
-    """Where proof and leads can turn up, so the mystery has one answer and can be solved."""
+def _case_directions(
+    state: GameState, outcome: rules.Outcome, action: str, person: Optional[Character]
+) -> list[str]:
+    """
+    Where proof and leads turn up, so the mystery has one answer and can be solved. The narrator
+    hears only what this scene needs: told every hiding place, it hands out proof anywhere.
+    """
     case = state.case
     if state.evidence:
         lines = [f"- The billionaire is {case.villain}, who runs the hunt through {case.company}."]
     else:
         # Told the name, a small model has the player blurt it out long before they learn it
         lines = ["- Nobody here knows the billionaire's name or company. Never make one up."]
-    unfound = [p for p in case.pieces if not p.found]
-    if unfound and len(state.evidence) < rules.EVIDENCE_NEEDED:
-        if rules.can_find_evidence(state):
-            places = "; ".join(f"at {p.where}: {p.what}" for p in unfound)
-            lines.append(
-                f"- Proof exists ONLY in these places: {places}. If the player searches one of "
-                "them, let them find it there and say exactly what it is. Nowhere else has proof."
-            )
-        else:
-            lines.append("- The player finds no new proof this turn.")
-    clue = next_clue(state)
-    if clue and outcome != "failure":
+    lead = best_lead(state)
+    if not lead or len(state.evidence) >= rules.EVIDENCE_NEEDED:
+        return lines
+
+    nearby = proof_nearby(state, action)
+    if nearby and rules.can_find_evidence(state):
         lines.append(
-            "- If the player investigates, searches for answers or asks someone about the hunt, "
-            f"let them learn this: {clue.hint} Otherwise don't bring it up."
+            f"- There is proof at {nearby.where}: {nearby.what}. If the player is on the way there, "
+            "they arrive this turn. If they search there, they find it: say exactly what it is. "
+            "They can't find it anywhere else."
+        )
+    else:
+        lines.append(
+            "- There is no proof here. Don't give the player files, reports or names that look like "
+            "evidence, or promise any."
+        )
+        following = open_lead(state)
+        if following:
+            lines.append(
+                f"- The player has a lead to {following.where}. If they set out to follow it, in "
+                "whatever words, they arrive there this turn. Name the place."
+            )
+    if state.false_find:
+        lines.append(
+            f'- The player may think this is proof: "{state.false_find}". In this scene, make plain '
+            "that it names nobody and would convince no one. But something in it or beside it "
+            f"tells them this, in plain words: {lead.hint}"
+        )
+    elif not nearby and outcome != "failure" and earns_lead(state, action, person):
+        lines.append(
+            "- The player's search pays off. From something small and ordinary, such as a scribbled "
+            f"note, a receipt or a remark, they learn this, in plain words: {lead.hint}"
         )
     return lines
 
@@ -103,7 +125,11 @@ def _people_directions(state: GameState, person: Optional[Character], does: str)
 
 
 def turn_directions(
-    state: GameState, outcome: rules.Outcome, person: Optional[Character] = None, does: str = ""
+    state: GameState,
+    outcome: rules.Outcome,
+    person: Optional[Character] = None,
+    does: str = "",
+    action: str = "",
 ) -> str:
     """What the rules have decided about this turn, for the narrator to act out."""
     if state.cornered and outcome == "failure":
@@ -138,7 +164,7 @@ def turn_directions(
                 "is already leaving, have them arrive there now."
             )
 
-    lines += _case_directions(state, outcome)
+    lines += _case_directions(state, outcome, action, person)
     for ending, missing in rules.locked_endings(state).items():
         if missing:
             lines.append(f"- {ENDING_NAMES[ending].capitalize()} can't succeed yet.")
@@ -162,6 +188,7 @@ def make_narrator(
     outcome: rules.Outcome,
     person: Optional[Character] = None,
     does: str = "",
+    action: str = "",
     web_agent: Optional[Agent] = None,
 ) -> Agent:
     number, title = act(state)
@@ -185,7 +212,7 @@ The player right now:
 - Evidence found: {", ".join(state.evidence) or "none"}
 
 This turn (secret directions; act them out, never mention them):
-{turn_directions(state, outcome, person, does)}
+{turn_directions(state, outcome, person, does, action)}
 
 Rules:
 - Continue from the last scene. Keep names, places and facts consistent with what has happened.

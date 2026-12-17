@@ -136,6 +136,10 @@ turn still counts.
   proof counts only where the case put it. Agents marked clues nobody had mentioned.
 - **Ask which, not whether.** Asked "did the player leave a trail?", the tracker said yes to paying
   cash. Asked to pick the kind of record from a list, it stopped inventing them.
+- **Tell the narrator only what this scene needs.** Given every hiding place and "if the player
+  searches", it put proof in random cars and let most searches find nothing. Now code decides when a
+  search earns a lead (`story.earns_lead`) and mentions proof only where it is. Anything invented
+  that still looks like proof is kept in `state.false_find`, and the next scene explains it away.
 - **Only a mistake corners the player.** Heat stops at 99 unless the player was seen, made noise,
   left a record or was betrayed that turn, so a quiet scene never ends in an ambush.
 - **Don't tell the narrator what the player mustn't know yet.** Given the villain's name, it had the

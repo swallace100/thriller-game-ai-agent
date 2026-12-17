@@ -119,24 +119,69 @@ def next_clue(state: GameState) -> Optional[Piece]:
     return next((p for p in state.case.pieces if not p.known and not p.found), None)
 
 
-def hear_clues(state: GameState, narration: str) -> None:
-    """Put every lead the scene named on the player's board."""
-    for piece in state.case.pieces:
-        if piece.area.casefold() in narration.casefold():
-            piece.known = True
+def open_lead(state: GameState) -> Optional[Piece]:
+    """A lead the player has heard but not followed yet."""
+    return next((p for p in state.case.pieces if p.known and not p.found), None)
 
 
-def credit_find(state: GameState, find: str, came_from: str = "") -> Optional[str]:
+def best_lead(state: GameState) -> Optional[Piece]:
+    """Where to point a player who is stuck. One lead at a time, so they don't all come at once."""
+    return open_lead(state) or next_clue(state)
+
+
+def leads_in(state: GameState, text: str) -> List[Piece]:
+    """The leads a text gives away, by naming the part of town."""
+    return [p for p in state.case.pieces if not p.found and p.area.casefold() in text.casefold()]
+
+
+def proof_nearby(state: GameState, action: str) -> Optional[Piece]:
+    """The proof hidden where the player is, or where they are going."""
+    near = f"{state.location} {state.lead_here} {action}".casefold()
+    return next(
+        (
+            p
+            for p in state.case.pieces
+            if not p.found and any(word in near for word in [*p.places, p.area.casefold()])
+        ),
+        None,
+    )
+
+
+_SEARCHING = re.compile(
+    r"\b(search|rummage|read|study|examine|inspect|investigate|research|dig|go(ing)? through)\b"
+    r"|\blook(ing)? (for|through|in|inside|into|at)\b"
+    r"|\b(check|open)\b.*\b(pockets?|bag|case|briefcase|files?|folder|envelope|drawers?|desk|safe|"
+    r"box|cabinet|jacket|computer|papers?)\b",
+    re.IGNORECASE,
+)
+_ASKING = re.compile(r"\bask\b.*\b(about|who|why|know|knows|heard|hunt|hunting)\b", re.IGNORECASE)
+
+
+def earns_lead(state: GameState, action: str, person: Optional[Character] = None) -> bool:
     """
-    Match a find to the case. Returns the proof it turned out to be, or None if it is
-    something the narrator made up, or something the player only heard about.
+    Whether this action should turn up a lead: the player is looking for answers and has no lead
+    left to follow. Someone with something to tell keeps it until they trust the player.
+    """
+    if open_lead(state) or not next_clue(state):
+        return False
+    if _ASKING.search(action):
+        return not person or person.told or person.secret not in ("witness", "informant")
+    return bool(_SEARCHING.search(action))
+
+
+def match_find(
+    state: GameState, find: str, came_from: str = "", led_here: str = "", found: bool = False
+) -> Optional[Piece]:
+    """
+    The proof a find turned out to be, or None if it is something the narrator made up, or
+    something the player only heard about. `came_from` and `led_here` are the location and
+    lead_here from before the turn. With found=True, looks among the proof they have.
     """
     here = f"{came_from} {state.location}".casefold()
     for piece in state.case.pieces:
-        there = any(word in here for word in piece.places)
-        if not piece.found and (there or any(word in find.casefold() for word in piece.proof)):
-            piece.known = piece.found = True
-            return piece.what
+        there = piece.area in (led_here, state.lead_here) or any(w in here for w in piece.places)
+        if piece.found == found and (there or any(w in find.casefold() for w in piece.proof)):
+            return piece
     return None
 
 
@@ -199,6 +244,14 @@ def _words(text: str) -> set[str]:
 def find_person(state: GameState, name: str) -> Optional[Character]:
     wanted = _words(name)
     return next((p for p in state.people if wanted & _words(p.name)), None)
+
+
+_HUNTERS = {"hunter", "agent", "suit", "operative", "mercenary"}
+
+
+def is_hunter(role: str) -> bool:
+    """The hunters belong to the Hunter agent. They never join the cast, with secrets to share."""
+    return any(word.removesuffix("s") in _HUNTERS for word in _words(role))
 
 
 def has_dialogue(narration: str) -> bool:

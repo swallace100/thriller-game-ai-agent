@@ -35,7 +35,7 @@ def _known(state):
 
 
 def test_every_case_can_be_solved(hunt):  # noqa: F811
-    from game.story import credit_find, deal_case
+    from game.story import deal_case, match_find
 
     for seed in range(50):
         hunt.state.case = deal_case(random.Random(seed))
@@ -46,16 +46,98 @@ def test_every_case_can_be_solved(hunt):  # noqa: F811
             assert piece.area in piece.hint and piece.area in piece.where
             # Being in the right place, or naming the proof, is enough, and never finds another
             hunt.state.location = piece.where
-            assert credit_find(hunt.state, "an envelope") == piece.what
-            piece.found = False
+            assert match_find(hunt.state, "an envelope") is piece
             hunt.state.location = ""
-            assert credit_find(hunt.state, piece.what) == piece.what
+            assert match_find(hunt.state, piece.what) is piece
 
 
 def test_made_up_proof_does_not_count(hunt):  # noqa: F811
     hunt.state.turn = 5
     hunt.play(evidence_found="a matchbook")
     assert hunt.state.evidence == [] and not any(_known(hunt.state))
+
+
+def test_made_up_proof_is_turned_into_a_lead(hunt):  # noqa: F811
+    hunt.state.turn = 5
+    piece = hunt.state.case.pieces[0]
+
+    def told():
+        return hunt.seen["Narrator Agent"][0]
+
+    hunt.play(evidence_found="a leather file")
+    assert "a leather file" not in told()
+    hunt.dice.value = 2  # even a bad roll must not leave the player holding a mystery
+    hunt.play()
+    assert "a leather file" in told() and piece.hint in told()
+    hunt.replies["Narrator Agent"] = f"It proves nothing, but a stamp says {piece.area}."
+    hunt.play()  # the last scene didn't get round to it, so the narrator is told again
+    assert "a leather file" in told() and piece.known
+    hunt.play()
+    assert "a leather file" not in told()
+
+
+def test_real_proof_is_never_called_fake(hunt):  # noqa: F811
+    proof = hunt.state.case.pieces[0].proof[0]
+    hunt.play(evidence_found=proof)  # too early to count, but it is the real thing
+    assert hunt.state.evidence == [] and hunt.state.false_find == ""
+    hunt.play()
+    hunt.play(evidence_found=proof)
+    assert len(hunt.state.evidence) == 1 and hunt.state.false_find == ""
+
+
+def test_a_find_that_names_a_lead_is_not_a_dead_end(hunt):  # noqa: F811
+    hunt.replies["Narrator Agent"] = "A receipt from a clinic in Astoria."
+    hunt.play(evidence_found="a receipt")
+    assert hunt.state.false_find == "" and _known(hunt.state) == [True, False, False]
+
+
+@pytest.mark.parametrize(
+    "action, dice, lead",
+    [
+        ("I search the van for papers", 15, True),
+        ("I open the dead man's briefcase", 15, True),
+        ("I ask the driver who is hunting me", 15, True),
+        ("I ask the driver his name", 15, False),
+        ("I look around", 15, False),
+        ("I run", 15, False),
+        ("I search the van for papers", 2, False),
+    ],
+)
+def test_looking_for_answers_turns_up_a_lead(hunt, action, dice, lead):  # noqa: F811
+    hunt.dice.value = dice
+    hunt.play(action)
+    assert (hunt.state.case.pieces[0].hint in hunt.seen["Narrator Agent"][0]) is lead
+
+
+def test_hunters_never_join_the_cast(hunt):  # noqa: F811
+    from game.agents.scribe import SceneReport
+
+    hunt.replies["Narrator Agent"] = '"Check the alley," one of them says.'
+    people = [{"name": "Silas", "role": "suit in dark coat"}, {"name": "Roy", "role": "agents"}]
+    hunt.replies["Scribe Agent"] = SceneReport(people=people)
+    hunt.play()
+    assert hunt.state.people == []
+
+
+def test_leads_come_one_at_a_time(hunt):  # noqa: F811
+    first, second, _ = hunt.state.case.pieces
+    first.known = True
+    hunt.play("I search the van")
+    assert second.hint not in hunt.seen["Narrator Agent"][0]
+    first.found = True
+    hunt.play("I search the van")
+    assert second.hint in hunt.seen["Narrator Agent"][0]
+
+
+def test_a_witness_keeps_their_secret_until_they_trust_you(hunt, meet):  # noqa: F811
+    rosa = meet("witness")
+    hunt.play("I ask Rosa who is hunting me")
+    assert hunt.state.case.pieces[0].hint not in hunt.seen["Narrator Agent"][0]
+    hunt.play("I search the lost-and-found box")  # but she can't stop the player looking
+    assert hunt.state.case.pieces[0].hint in hunt.seen["Narrator Agent"][0]
+    rosa.secret = "ordinary"
+    hunt.play("I ask Rosa who is hunting me")
+    assert hunt.state.case.pieces[0].hint in hunt.seen["Narrator Agent"][0]
 
 
 def test_proof_must_be_found_not_heard_about(hunt):  # noqa: F811
@@ -78,13 +160,44 @@ def test_the_board_lists_the_leads_the_story_named(hunt):  # noqa: F811
     assert second.hint in panel and first.hint not in panel
 
 
-def test_the_narrator_only_places_proof_when_it_can_be_found(hunt):  # noqa: F811
+def test_the_narrator_only_hears_of_proof_where_it_is(hunt):  # noqa: F811
     piece = hunt.state.case.pieces[0]
-    hunt.play()
-    assert piece.where not in hunt.seen["Narrator Agent"][0].split("If the player investigates")[0]
+
+    def told():
+        return hunt.seen["Narrator Agent"][0]
+
+    hunt.play("I go to the clinic")
+    assert piece.what not in told()  # too early
     hunt.state.turn = 5
-    hunt.play()
-    assert piece.where in hunt.seen["Narrator Agent"][0].split("If the player investigates")[0]
+    hunt.play("I search the alley")
+    assert piece.what not in told()
+    hunt.play("I go to the clinic")
+    assert piece.what in told()
+    hunt.play(location="the clinic")
+    hunt.play("I search the desk")
+    assert piece.what in told()
+
+
+def test_the_narrator_knows_where_a_lead_goes(hunt):  # noqa: F811
+    piece = hunt.state.case.pieces[0]
+    piece.known, hunt.state.turn = True, 5
+
+    def told():
+        return hunt.seen["Narrator Agent"][0]
+
+    hunt.replies["Narrator Agent"] = f"You reach {piece.where}."
+    hunt.play("I go where she told me", location="back office")
+    assert piece.where in told() and piece.what not in told()
+    hunt.replies["Narrator Agent"] = "Dust. Drawers."
+    for _ in range(2):  # they are still there, whatever the scene or the location calls it
+        hunt.play("I search the desk", location="back office")
+        assert piece.what in told()
+    hunt.play(location="cold room", evidence_found="three folders")  # no words code would know
+    assert hunt.state.evidence == [piece.what] and hunt.state.false_find == ""
+    piece.found, hunt.state.evidence = False, []
+    hunt.play("I leave", location="river")
+    hunt.play("I search the desk", location="river")
+    assert piece.what not in told()
 
 
 # ---------- people ----------

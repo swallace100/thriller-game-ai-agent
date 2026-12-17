@@ -124,6 +124,7 @@ class GameSession:
             outcome,
             person,
             reaction,
+            action=action,
             web_agent=make_web_research_agent(),
         )
         messages = [*state.history[-2 * HISTORY_TURNS :], {"role": "user", "content": action}]
@@ -157,7 +158,7 @@ class GameSession:
             self._scribe(action, reply),
             self._treatment(scene),
         )
-        before = state.location
+        before, led_here = state.location, state.lead_here
         can_find_evidence = rules.can_find_evidence(state)
         open_endings = rules.open_endings(state)
 
@@ -166,28 +167,53 @@ class GameSession:
         state.beat = ""
         moved = not rules.same_place(state.location, before)
         state.turns_here = 0 if moved else state.turns_here + 1
-        find = None
-        if hunt.evidence_found and can_find_evidence:
-            find = story.credit_find(state, hunt.evidence_found, before)
-        if find:
-            state.evidence.append(find)
-            state.last_evidence_turn = state.turn
+        if moved:
+            followed = [p for p in story.leads_in(state, reply) if p.known]
+            state.lead_here = followed[0].area if followed else ""
+        find = self._settle_find(
+            hunt.evidence_found or "", reply, before, led_here, can_find_evidence
+        )
 
         if state.cornered:
             rules.escape_corner(state, scene.outcome)
         else:
-            change = rules.heat_change(state, hunt, moved, scene.outcome, bool(find))
+            change = rules.heat_change(state, hunt, moved, scene.outcome, find)
             rules.update_heat(state, change, exposed=rules.gave_away(hunt))
             self._add_leads(hunt)
         told = self._settle_person(scene, player.summary, treatment)
         self._update_cast(cast, reply)
-        story.hear_clues(state, reply)
+        for piece in story.leads_in(state, reply):
+            piece.known = True
         if told and clue:
             clue.known = True
         state.ending = rules.ending_reached(state, hunt.ending_attempt, open_endings) or ""
         if not state.ending and rules.fresh_lead(state):
             # Vague on purpose: the hunters learn the player is out there, not where
             state.leads.append("An informant swears they saw the fugitive, alive and on the move.")
+
+    def _settle_find(
+        self, name: str, reply: str, came_from: str, led_here: str, can_find_evidence: bool
+    ) -> bool:
+        """Record what the player found. Returns whether it is real proof."""
+        state = self.state
+        leads = story.leads_in(state, reply)
+        if leads:
+            state.false_find = ""  # the scene showed where it leads
+        if not name:
+            return False
+        piece = story.match_find(state, name, came_from, led_here)
+        if piece and can_find_evidence:
+            piece.known = piece.found = True
+            state.evidence.append(piece.what)
+            state.last_evidence_turn = state.turn
+            state.false_find = ""
+            return True
+        real = piece or story.match_find(state, name, came_from, led_here, found=True)
+        if not real and not leads:
+            # Invented proof that leads nowhere would sit in the player's pocket for ever, so the
+            # narrator is told about it until a scene turns it into a real lead
+            state.false_find = name
+        return False
 
     # ---------- people ----------
 
@@ -236,7 +262,7 @@ class GameSession:
         room = len(state.people) < story.MAX_PEOPLE and story.has_dialogue(reply)
         present: List[str] = []
         for seen in cast.people:
-            if seen.at_the_end == "elsewhere":
+            if seen.at_the_end == "elsewhere" or story.is_hunter(seen.role):
                 continue
             person = story.find_person(state, seen.name)
             if person and person.name not in state.present and not story.is_named(person, reply):
